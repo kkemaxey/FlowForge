@@ -3,13 +3,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { apiFetch } from "@/lib/api-client";
-import { MOCK_LOCATIONS, MOCK_TASKS, MOCK_WORKERS } from "@/mocks/consoleMocks";
+import { getMockDispatchData, MOCK_LOCATIONS } from "@/mocks/consoleMocks";
 import type { Worker, WorkerList } from "@/types";
 
 import type { GridLocation, GridTask } from "./types";
 
 // Must be a literal process.env reference so Next.js inlines it at build time.
-export const USE_MOCKS = (process.env.NEXT_PUBLIC_USE_MOCKS ?? "true") === "true";
+export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "true";
 
 const POLL_MS = 2000;
 const TASK_LIMIT = 500;
@@ -47,17 +47,25 @@ async function fetchTasks(): Promise<GridTask[]> {
 /** Polls workers and tasks once for the grid map and the controls, so they always agree. */
 export function ConsoleDataProvider({ children }: { children: ReactNode }) {
   const [locations, setLocations] = useState<GridLocation[]>(USE_MOCKS ? MOCK_LOCATIONS : []);
-  const [workers, setWorkers] = useState<Worker[]>(USE_MOCKS ? MOCK_WORKERS : []);
-  const [tasks, setTasks] = useState<GridTask[]>(USE_MOCKS ? MOCK_TASKS : []);
-  const [loading, setLoading] = useState(!USE_MOCKS);
+  const [workers, setWorkers] = useState<Worker[]>([]);
+  const [tasks, setTasks] = useState<GridTask[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const latestRequest = useRef(0); // only the newest request may update state
   const locationsLoaded = useRef(false); // the warehouse layout doesn't change, so it loads once
 
   const refresh = useCallback(async () => {
-    if (USE_MOCKS) return;
     const request = ++latestRequest.current;
     try {
+      if (USE_MOCKS) {
+        const data = await getMockDispatchData();
+        if (request === latestRequest.current) {
+          setTasks(data.tasks);
+          setWorkers(data.workers);
+          setError(null);
+        }
+        return;
+      }
       const [workerList, taskList, locationList] = await Promise.all([
         apiFetch<WorkerList>("/api/v1/workers?limit=500"),
         fetchTasks(),
@@ -80,11 +88,10 @@ export function ConsoleDataProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (USE_MOCKS) return;
     let inFlight = false;
     async function poll() {
       // Skip a tick rather than stacking requests when the backend is slow.
-      if (inFlight) return;
+      if (document.hidden || inFlight) return;
       inFlight = true;
       await refresh();
       inFlight = false;

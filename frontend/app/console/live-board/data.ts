@@ -75,7 +75,7 @@ export interface ThroughputBucket {
 }
 
 // Must be a literal process.env reference so Next.js inlines it at build time.
-export const USE_MOCKS = (process.env.NEXT_PUBLIC_USE_MOCKS ?? "true") === "true";
+export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "true";
 
 // ---- Backend shapes (FastAPI, /api/v1) -----------------------------------------------------------------
 
@@ -202,4 +202,10 @@ export function getThroughput(minutes = 30): Promise<ThroughputBucket[]> {
   return USE_MOCKS
     ? mockThroughput(minutes)
     : apiFetch<ThroughputBucket[]>(`/api/v1/events/metrics/throughput?minutes=${minutes}`);
+}
+
+export async function getOrder(id: string): Promise<Order | null> {
+  if (USE_MOCKS) return (await mockOrders()).find((order) => String(order.id) === id) ?? null;
+  const order = await apiFetch<ApiOrder>(`/api/v1/orders/${encodeURIComponent(id)}`);
+  return toOrder(order, Date.now());
 }

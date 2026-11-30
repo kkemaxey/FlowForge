@@ -28,6 +28,7 @@ export function ThroughputChart() {
   useEffect(() => {
     let cancelled = false;
     async function load() {
+      if (document.hidden) return;
       try {
         const next = await getThroughput(MINUTES);
         if (!cancelled) {
@@ -51,7 +52,7 @@ export function ThroughputChart() {
       {!buckets && !error && <p className="text-sm text-zinc-500">Loading throughput…</p>}
       {!buckets && error && (
         <p className="text-sm text-zinc-700 dark:text-zinc-300">
-          Couldn&apos;t load throughput. The chart needs a throughput endpoint, which the backend doesn&apos;t have yet.
+          Couldn&apos;t load throughput. Check the API connection and try again.
         </p>
       )}
       {buckets && <ChartBody buckets={buckets} />}

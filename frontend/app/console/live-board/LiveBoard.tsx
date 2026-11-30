@@ -1,6 +1,9 @@
 "use client";
 
+import { Pagination, usePagination } from "@/components/ui/Pagination";
+
 import Link from "next/link";
+import { useState } from "react";
 
 import { Card } from "@/components/ui/Card";
 
@@ -99,7 +102,8 @@ function ExceptionBanner({ tasks, metrics }: { tasks: Task[]; metrics: LiveMetri
       <ul className="mt-1 space-y-0.5">
         {alerts.map((a) => (
           <li key={a.taskId}>
-            {EXCEPTION_LABEL[a.type]} · Task #{a.taskId} (order #{a.orderId}) at <span className="font-mono">{a.location}</span>
+            {EXCEPTION_LABEL[a.type]} · Task #{a.taskId} (order #{a.orderId}) at <span className="font-mono">{a.location}</span>{" "}
+            <Link className="underline" href={`/dispatch?task=${a.taskId}`} aria-label={`Open task #${a.taskId} in Dispatch`}>Open in Dispatch</Link>
           </li>
         ))}
       </ul>
@@ -126,14 +130,41 @@ function TaskSummary({ counts }: { counts: Record<LiveTaskStatus, number> }) {
 
 // Orders table, newest first. Late orders get a red row and red due time. Each order number links to its
 // detail page.
-function OrdersTable({ orders }: { orders: Order[] }) {
-  const sorted = sortNewestFirst(orders);
+export function OrdersTable({ orders }: { orders: Order[] }) {
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("all");
+  const number = query.trim().replace(/^#/, "");
+  const filtered = orders.filter((order) =>
+    String(order.id).includes(number) && (status === "all" || order.status === status)
+  );
+  const { rows, ...pagination } = usePagination(sortNewestFirst(filtered));
+  const input = "rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900";
 
   return (
     <div>
       <h3 className="mb-1.5 text-xs font-medium text-zinc-500">Orders</h3>
-      {sorted.length === 0 ? (
-        <p className="text-sm text-zinc-500">No orders yet.</p>
+      <div className="my-3 flex flex-wrap items-end gap-3 text-sm">
+        <label className="grid gap-1">Search recent orders
+          <input type="search" className={input} placeholder="Order number" value={query}
+            onChange={(event) => { setQuery(event.target.value); pagination.setPage(1); }} />
+        </label>
+        <label className="grid gap-1">Order status
+          <select className={input} value={status}
+            onChange={(event) => { setStatus(event.target.value); pagination.setPage(1); }}>
+            <option value="all">All statuses</option>
+            <option value="new">New</option>
+            <option value="in_progress">In progress</option>
+            <option value="late">Late</option>
+            <option value="complete">Complete</option>
+          </select>
+        </label>
+        {(query || status !== "all") && (
+          <button type="button" className="px-2 py-2 underline"
+            onClick={() => { setQuery(""); setStatus("all"); pagination.setPage(1); }}>Clear filters</button>
+        )}
+      </div>
+      {rows.length === 0 ? (
+        <p role="status" className="text-sm text-zinc-500">{orders.length ? "No recent orders match your filters." : "No orders yet."}</p>
       ) : (
         <div className="max-h-80 overflow-auto rounded-md border border-zinc-200 dark:border-zinc-800">
           <table className="w-full text-left text-sm">
@@ -147,7 +178,7 @@ function OrdersTable({ orders }: { orders: Order[] }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
-              {sorted.map((order) => {
+              {rows.map((order) => {
                 const late = order.status === "late";
                 return (
                   <tr key={order.id} className={late ? "bg-red-50 dark:bg-red-950/40" : undefined}>
@@ -175,6 +206,7 @@ function OrdersTable({ orders }: { orders: Order[] }) {
           </table>
         </div>
       )}
+      <Pagination {...pagination} label="Order pages" />
     </div>
   );
 }

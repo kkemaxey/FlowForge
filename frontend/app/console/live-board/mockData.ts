@@ -32,6 +32,7 @@ interface SimState {
   tasks: Task[];
   completions: { at: number; units: number }[];
   exceptionAge: Map<number, number>;
+  practiceTaskId: number | null;
   lastTick: number;
   nextOrderId: number;
   nextLineId: number;
@@ -85,6 +86,7 @@ function seed(now: number): SimState {
     tasks: [],
     completions: [],
     exceptionAge: new Map(),
+    practiceTaskId: null,
     lastTick: now,
     nextOrderId: 1001,
     nextLineId: 1,
@@ -117,6 +119,13 @@ function seed(now: number): SimState {
 
   // Run a few ticks so the board opens mid-flow.
   for (let i = 0; i < 4; i++) tick(s, now);
+  // Keep one stockout available for a rehearsal until the supervisor dispatches it.
+  const practiceOrder = addOrder(s, now, -60_000);
+  const practiceTask = s.tasks.find((task) => task.order_id === practiceOrder.id)!;
+  practiceTask.status = "exception";
+  practiceTask.exception_type = "stockout";
+  s.practiceTaskId = practiceTask.id;
+  updateOrderStatuses(s, now);
   return s;
 }
 
@@ -131,6 +140,7 @@ function tick(s: SimState, now: number) {
     switch (task.status) {
       case "exception": {
         // Auto-reassignment: after a few ticks the stockout clears and the task goes back to open.
+        if (task.id === s.practiceTaskId) break;
         const age = (s.exceptionAge.get(task.id) ?? 0) + 1;
         if (age >= EXCEPTION_TICKS) {
           s.exceptionAge.delete(task.id);
@@ -272,4 +282,19 @@ export async function mockMetrics(): Promise<LiveMetrics> {
     active_exception,
     as_of: iso(now),
   };
+}
+
+export function reassignMockTask(taskId: number, workerId: number): boolean {
+  const state = advance();
+  const task = state.tasks.find((item) => item.id === taskId);
+  if (!task || task.status === "picked" || task.status === "complete") return false;
+  if (state.tasks.some((item) => item.worker_id === workerId && item.status !== "complete")) return false;
+
+  task.status = "assigned";
+  task.worker_id = workerId;
+  task.exception_type = null;
+  task.updated_at = iso(Date.now());
+  state.exceptionAge.delete(taskId);
+  if (state.practiceTaskId === taskId) state.practiceTaskId = null;
+  return true;
 }

@@ -7,6 +7,8 @@ import { apiFetch, ApiRequestError } from "@/lib/api-client";
 
 import { useConsoleData, USE_MOCKS } from "../ConsoleData";
 
+import { reassignMockTask } from "../live-board/mockData";
+
 const GENERATOR_POLL_MS = 5000;
 
 interface GeneratorStatus {
@@ -24,14 +26,16 @@ const btn =
 const field =
   "rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900";
 
-export function Controls() {
-  const { tasks, workers, error, refresh } = useConsoleData();
-  const [taskId, setTaskId] = useState("");
+export function Controls({ initialTaskId = "" }: { initialTaskId?: string }) {
+  const { tasks, workers, loading, error, refresh } = useConsoleData();
+  const [taskId, setTaskId] = useState(initialTaskId);
   const [workerId, setWorkerId] = useState("");
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [completeOrders, setCompleteOrders] = useState<Set<number>>(new Set());
+  const [expediteId, setExpediteId] = useState("");
+  const [expediting, setExpediting] = useState(false);
   const [orderMessage, setOrderMessage] = useState<string | null>(null);
   const [generator, setGenerator] = useState<GeneratorStatus | null>(null);
   const [generatorMessage, setGeneratorMessage] = useState<string | null>(null);
@@ -46,6 +50,7 @@ export function Controls() {
     if (USE_MOCKS) return;
     let cancelled = false;
     async function load() {
+      if (document.hidden) return;
       try {
         const status = await apiFetch<GeneratorStatus>("/api/v1/generator");
         if (!cancelled) setGenerator(status);
@@ -64,15 +69,20 @@ export function Controls() {
   const reassignable = tasks.filter((t) => t.status !== "picked");
   const idleWorkers = workers.filter((w) => w.status === "idle" && w.is_active);
   const orderIds = [...new Set(tasks.map((t) => t.order_id))].sort((a, b) => a - b);
-  const selected = tasks.find((t) => String(t.task_id) === taskId);
+  const worker = idleWorkers.find((w) => String(w.worker_id) === workerId);
+  const selected = reassignable.find((t) => String(t.task_id) === taskId);
 
   async function reassign() {
-    if (!selected || !workerId) return;
+    if (!selected || !worker || error || busy) return;
     setBusy(true);
     setMessage(null);
     try {
       if (USE_MOCKS) {
-        setMessage(`Mock: task ${selected.task_id} would go to worker ${workerId}.`);
+        if (!reassignMockTask(selected.task_id, worker.worker_id)) {
+          setMessage("The task or worker changed. Check the current selection and try again.");
+          await refresh();
+          return;
+        }
       } else {
         await apiFetch(`/api/v1/tasks/${selected.task_id}/reassign`, {
           method: "POST",
@@ -82,11 +92,11 @@ export function Controls() {
             ...(reason.trim() && { reason: reason.trim() }),
           }),
         });
-        setMessage(`Task ${selected.task_id} reassigned.`);
-        setReason("");
-        setWorkerId("");
-        await refresh();
       }
+      setMessage(`Task ${selected.task_id} reassigned to ${worker.name}.`);
+      setReason("");
+      setWorkerId("");
+      await refresh();
     } catch (err) {
       const code = errorCode(err);
       if (code === "version_conflict") setMessage("This task changed while you were looking at it. Refreshed; try again.");
@@ -101,6 +111,7 @@ export function Controls() {
   }
 
   async function expedite(orderId: number) {
+    setExpediting(true);
     setOrderMessage(null);
     try {
       if (USE_MOCKS) {
@@ -120,6 +131,8 @@ export function Controls() {
       } else {
         setOrderMessage("Expedite failed.");
       }
+    } finally {
+      setExpediting(false);
     }
   }
 
@@ -147,7 +160,7 @@ export function Controls() {
           <h3 className="font-medium">Reassign task</h3>
           <label className="flex flex-col gap-1">
             Task
-            <select className={field} value={taskId} onChange={(e) => setTaskId(e.target.value)}>
+            <select className={field} value={selected ? taskId : ""} onChange={(e) => setTaskId(e.target.value)}>
               <option value="">Select a task…</option>
               {reassignable.map((t) => (
                 <option key={t.task_id} value={t.task_id}>
@@ -157,9 +170,12 @@ export function Controls() {
               ))}
             </select>
           </label>
+          {taskId && !selected && !loading && !error && (
+            <p role="status">Task #{taskId} is no longer in the dispatch list. Select another task to continue.</p>
+          )}
           <label className="flex flex-col gap-1">
             Worker (idle only)
-            <select className={field} value={workerId} onChange={(e) => setWorkerId(e.target.value)}>
+            <select className={field} value={worker ? workerId : ""} onChange={(e) => setWorkerId(e.target.value)}>
               <option value="">Select a worker…</option>
               {idleWorkers.map((w) => (
                 <option key={w.worker_id} value={w.worker_id}>
@@ -173,7 +189,7 @@ export function Controls() {
             <input className={field} value={reason} onChange={(e) => setReason(e.target.value)} />
           </label>
           <div className="flex gap-2">
-            <button className={btn} disabled={!selected || !workerId || busy} onClick={reassign}>
+            <button className={btn} disabled={!selected || !worker || Boolean(error) || busy} onClick={reassign}>
               Reassign
             </button>
           </div>
@@ -184,15 +200,15 @@ export function Controls() {
         <section aria-label="Expedite orders" className="flex flex-col gap-2">
           <h3 className="font-medium">Expedite (move to front of queue)</h3>
           {orderIds.length === 0 && <p className="text-zinc-500">No orders with tasks.</p>}
-          <ul className="flex flex-wrap gap-2">
-            {orderIds.map((id) => (
-              <li key={id}>
-                <button className={btn} disabled={completeOrders.has(id)} onClick={() => expedite(id)}>
-                  Order {id}: Expedite{completeOrders.has(id) ? " (complete)" : ""}
-                </button>
-              </li>
-            ))}
-          </ul>
+          <label className="flex flex-col gap-1">
+            Order to expedite
+            <select className={field} value={expediteId} onChange={(e) => setExpediteId(e.target.value)}>
+              <option value="">Select an order…</option>
+              {orderIds.map((id) => <option key={id} value={id} disabled={completeOrders.has(id)}>Order #{id}</option>)}
+            </select>
+          </label>
+          <button className={btn} disabled={expediting || !orderIds.includes(Number(expediteId)) || completeOrders.has(Number(expediteId))}
+            onClick={() => expedite(Number(expediteId))}>Expedite order</button>
           {orderMessage && <p role="status">{orderMessage}</p>}
         </section>
 

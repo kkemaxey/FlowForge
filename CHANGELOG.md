@@ -5,6 +5,15 @@ All notable changes to FlowForge are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.0] - 2026-11-30
+
+- Open an exception directly in Dispatch and search recent orders by number and status.
+
+- Split the operations console into focused pages with a collapsible mobile menu.
+- Show open exceptions and order lines from the API. Paginate the orders, workforce, exception and order line lists.
+- Use the live API by default and skip background refreshes while the tab is hidden.
+- Add frontend component tests and update the portal setup instructions.
+
 ## [0.15.0] - 2026-11-03
 
 Live board fixes and rewritten docs, by Kanayo.
