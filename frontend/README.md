@@ -1,36 +1,16 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# FlowForge frontend
 
-## Getting Started
+From the repository root, run:
 
-First, run the development server:
-
-```bash
+```sh
+cd frontend
+npm ci
+cp .env.example .env.local
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Use Node.js 22.13+ or 24 LTS with npm. Start the team API as described in the repository README and open http://localhost:3000/console. The frontend connects to http://localhost:8080 by default. Set `NEXT_PUBLIC_API_URL` if the API runs elsewhere. For an offline UI rehearsal, set `NEXT_PUBLIC_USE_MOCKS=true` in `.env.local` and restart Next.js. Rebuild production bundles after changing public settings.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Use the portal menu for the floor map, dispatch, exceptions, metrics, and workforce. Select an order number to inspect its lines. The board pages through the newest 200 orders returned by the API. The workforce list pages through up to 500 workers.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Run `npm test` for component tests, `npm run lint` for ESLint and `npm run build` for a production build.

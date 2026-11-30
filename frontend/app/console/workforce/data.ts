@@ -23,7 +23,7 @@ export type WorkerChanges = Partial<Required<CreateWorkerBody>>;
 export type UpdateWorkerBody = WorkerChanges & { expected_version: number };
 
 // Must be a literal process.env reference so Next.js inlines it at build time.
-export const USE_MOCKS = (process.env.NEXT_PUBLIC_USE_MOCKS ?? "true") === "true";
+export const USE_MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "true";
 
 // The backend's default page is 50; ask for its maximum so a bigger crew isn't cut off silently.
 const LIST_LIMIT = 500;

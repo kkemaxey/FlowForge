@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { useState } from "react";
+
 import type { Role } from "@/types";
 
 interface NavItem {
@@ -10,28 +12,34 @@ interface NavItem {
   label: string;
 }
 
-// Side navigation shared by every portal page. Supervisors and admins see the same links, and admins also
-// get the Setup section. There is one warehouse, so its name heads the list.
+// Close the mobile menu when a new route opens.
 export function PortalNav({ role, warehouseName }: { role: Role; warehouseName: string }) {
   const pathname = usePathname();
 
-  const site: NavItem[] = [
-    { href: "/console", label: "Console" },
-    { href: "/exceptions", label: "Exceptions" },
-    { href: "/metrics", label: "Metrics" },
-  ];
-  const setup: NavItem[] = [
-    { href: "/admin/layout", label: "Layout editor" },
-    { href: "/admin/inventory", label: "SKUs & inventory" },
-    { href: "/admin/workforce", label: "Workforce" },
-    { href: "/admin/simulation", label: "Simulation" },
-    { href: "/admin/users", label: "Users & roles" },
-  ];
+  return <Menu key={pathname} pathname={pathname} role={role} warehouseName={warehouseName} />;
+}
 
+const operations = [
+  { href: "/console", label: "Live board" },
+  { href: "/floor", label: "Floor map" },
+  { href: "/dispatch", label: "Dispatch" },
+  { href: "/exceptions", label: "Exceptions" },
+  { href: "/metrics", label: "Metrics" },
+];
+
+function Menu({ pathname, role, warehouseName }: { pathname: string; role: Role; warehouseName: string }) {
+  const [open, setOpen] = useState(false);
+  const items = [...operations, { href: role === "admin" ? "/admin/workforce" : "/workforce", label: "Workforce" }];
   return (
-    <nav aria-label="Portal" className="flex flex-col gap-5 text-sm">
-      <NavSection title={warehouseName} items={site} pathname={pathname} />
-      {role === "admin" && <NavSection title="Setup" items={setup} pathname={pathname} />}
+    <nav aria-label="Portal" className="text-sm">
+      <button type="button" aria-expanded={open} aria-controls="portal-links"
+        onClick={() => setOpen(!open)}
+        className="rounded-md border border-zinc-300 px-3 py-2 font-medium lg:hidden">
+        Menu
+      </button>
+      <div id="portal-links" className={open ? "mt-3 lg:mt-0" : "hidden lg:block"}>
+        <NavSection title={warehouseName} items={items} pathname={pathname} />
+      </div>
     </nav>
   );
 }

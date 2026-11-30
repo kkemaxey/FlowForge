@@ -28,7 +28,7 @@ export function useLiveBoard(intervalMs = 2000) {
 
     async function poll() {
       // Skip a tick rather than stacking requests when the backend is slow.
-      if (inFlight) return;
+      if (document.hidden || inFlight) return;
       inFlight = true;
       try {
         // Fetch all three at once so the numbers on screen come from the same moment. allSettled (not all)

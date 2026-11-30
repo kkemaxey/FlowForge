@@ -21,7 +21,7 @@ export default async function PortalLayout({ children }: { children: ReactNode }
             FlowForge
           </Link>
           <span className="rounded border border-dashed border-orange-300 bg-orange-50 px-1.5 py-0.5 text-xs text-orange-800 dark:border-orange-800 dark:bg-orange-950 dark:text-orange-300">
-            {USE_MOCKS ? "Wireframe · mock data" : "Wireframe · live API"}
+            {USE_MOCKS ? "Mock data" : "Live API"}
           </span>
         </div>
         {ROLE_TOGGLE_ENABLED ? (

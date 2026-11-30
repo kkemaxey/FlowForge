@@ -1,5 +1,7 @@
 "use client";
 
+import { Pagination, usePagination } from "@/components/ui/Pagination";
+
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 
 import type { Worker, WorkerKind, WorkerStatus } from "@/types";
@@ -246,6 +248,7 @@ function WorkerTable({
   onCancelDeactivate: () => void;
   onConfirmDeactivate: (worker: Worker) => void;
 }) {
+  const { rows, ...pagination } = usePagination(workers);
   if (workers.length === 0) return <p className="text-sm text-zinc-500">No workers yet. Add one to get started.</p>;
 
   return (
@@ -265,7 +268,7 @@ function WorkerTable({
           </tr>
         </thead>
         <tbody>
-          {workers.map((worker) => {
+          {rows.map((worker) => {
             const confirming = confirmingId === worker.worker_id;
             const deactivating = deactivatingId === worker.worker_id;
             return (
@@ -331,6 +334,7 @@ function WorkerTable({
           })}
         </tbody>
       </table>
+      <Pagination {...pagination} label="Worker pages" />
     </div>
   );
 }

@@ -15,7 +15,7 @@ Shows order and task status, throughput, WIP, on-time % and active exceptions on
 
 ## Mock vs. real API
 
-`NEXT_PUBLIC_USE_MOCKS` in `frontend/.env.local` picks the data source. It defaults to `"true"`. Set it to
+`NEXT_PUBLIC_USE_MOCKS` in `frontend/.env.local` picks the data source. It defaults to `"false"`. Set it to
 `"false"` (and `NEXT_PUBLIC_API_URL=http://localhost:8080`) to call the backend. Next.js inlines these at build
 time, so restart `npm run dev` after changing them. A Firebase token is attached only when the
 `NEXT_PUBLIC_FIREBASE_*` values are set.
