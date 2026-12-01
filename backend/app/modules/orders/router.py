@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.modules.auth.service import require_supervisor
 from app.modules.orders import service
 from app.modules.orders.schemas import OrderCreate, OrderListOut, OrderOut
 
@@ -35,7 +36,7 @@ def get_order(order_id: int, db: Session = Depends(get_db)) -> OrderOut:
     return service.order_out(db, service.get_order(db, order_id))
 
 
-@router.post("/{order_id}/expedite", response_model=OrderOut)
+@router.post("/{order_id}/expedite", response_model=OrderOut, dependencies=[Depends(require_supervisor)])
 def expedite_order(order_id: int, db: Session = Depends(get_db)) -> OrderOut:
     """Mark the order expedited and move its unfinished tasks to the front of the work queue."""
     return service.order_out(db, service.expedite_order(db, order_id))

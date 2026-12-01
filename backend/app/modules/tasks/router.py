@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.modules.assignment import service as assignment_service
 from app.modules.assignment.schemas import ReassignRequest, ReassignResult
+from app.modules.auth.service import require_supervisor
 from app.modules.tasks import service
 from app.modules.tasks.models import TaskStatus
 from app.modules.tasks.schemas import TaskListOut
@@ -20,7 +21,7 @@ def list_tasks(
     return service.list_tasks(db, status, limit)
 
 
-@router.post("/{task_id}/reassign", response_model=ReassignResult)
+@router.post("/{task_id}/reassign", response_model=ReassignResult, dependencies=[Depends(require_supervisor)])
 def reassign_task(task_id: int, payload: ReassignRequest, db: Session = Depends(get_db)) -> ReassignResult:
     """Supervisor moves a task to an idle worker (or assigns an open/exception task directly).
 
