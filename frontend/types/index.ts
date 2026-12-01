@@ -46,8 +46,8 @@ export interface WarehouseLocation {
 export interface Warehouse {
   id: number;
   name: string;
-  width: number; // 5 to 60 cells
-  height: number; // 5 to 40 cells
+  width: number; // 2 to 12 cells
+  height: number; // 2 to 12 cells
   cell_size_m: number; // real-world size of one cell; 1.0 for MVP
   cells: CellType[];
   locations: WarehouseLocation[];

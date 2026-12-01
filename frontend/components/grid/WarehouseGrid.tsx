@@ -1,7 +1,7 @@
 import type { CellType, Warehouse } from "@/types";
 
-// Draws any warehouse floor from { width, height, cells[] }, from 5 x 5 up to 60 x 40. Cells are square
-// and the grid scales to fit its container. Cell types differ in color AND shade/pattern (blocked cells are
+// Draws any warehouse floor from { width, height, cells[] }. Cells are square and the grid scales to fit its
+// container. Cell types differ in color AND shade/pattern (blocked cells are
 // hatched, stations are the darkest), with a legend that spells them out, so nothing relies on color alone.
 
 const CELL_STYLE: Record<CellType, string> = {

@@ -43,13 +43,23 @@ export interface GridMapProps {
   // workers leave them. These keep the grid from shrinking as workers move.
   minWidth?: number;
   minHeight?: number;
+  // Explicit width/height for fixed grid size (e.g., warehouse dimensions).
+  // If set, overrides dynamic size calculation from data.
+  width?: number;
+  height?: number;
 }
 
-export function GridMap({ locations, workers, tasks, minWidth = 0, minHeight = 0 }: GridMapProps) {
-  // Size comes from the data: the largest coordinate plus 1.
-  const all = [...locations, ...workers, ...tasks.map((t) => t.location)];
-  const width = all.reduce((m, p) => Math.max(m, p.x + 1), locations.length > 0 ? minWidth : 0);
-  const height = all.reduce((m, p) => Math.max(m, p.y + 1), locations.length > 0 ? minHeight : 0);
+export function GridMap({ locations, workers, tasks, minWidth = 0, minHeight = 0, width: fixedWidth, height: fixedHeight }: GridMapProps) {
+  // Size comes from explicit width/height (if provided) or from data.
+  let width = fixedWidth ?? 0;
+  let height = fixedHeight ?? 0;
+
+  if (!fixedWidth || !fixedHeight) {
+    // Calculate from data if not explicitly provided
+    const all = [...locations, ...workers, ...tasks.map((t) => t.location)];
+    width = fixedWidth ?? all.reduce((m, p) => Math.max(m, p.x + 1), locations.length > 0 ? minWidth : 0);
+    height = fixedHeight ?? all.reduce((m, p) => Math.max(m, p.y + 1), locations.length > 0 ? minHeight : 0);
+  }
 
   const locationAt = new Map(locations.map((l) => [key(l.x, l.y), l]));
   const workersAt = group(workers, (w) => key(w.x, w.y));
@@ -66,11 +76,11 @@ export function GridMap({ locations, workers, tasks, minWidth = 0, minHeight = 0
         <table className="border-collapse text-center text-[11px]">
           <thead>
             <tr>
-              <th className="p-1 text-zinc-500" scope="col">
+              <th className="p-1 text-zinc-500 dark:text-zinc-400" scope="col">
                 <span className="sr-only">Y \ X</span>
               </th>
               {Array.from({ length: width }, (_, x) => (
-                <th key={x} scope="col" className="p-1 font-medium text-zinc-500">
+                <th key={x} scope="col" className="p-1 font-medium text-zinc-500 dark:text-zinc-400">
                   {x}
                 </th>
               ))}
@@ -79,7 +89,7 @@ export function GridMap({ locations, workers, tasks, minWidth = 0, minHeight = 0
           <tbody>
             {Array.from({ length: height }, (_, y) => (
               <tr key={y}>
-                <th scope="row" className="p-1 pr-2 font-medium text-zinc-500">
+                <th scope="row" className="p-1 pr-2 font-medium text-zinc-500 dark:text-zinc-400">
                   {y}
                 </th>
                 {Array.from({ length: width }, (_, x) => {
@@ -109,7 +119,7 @@ export function GridMap({ locations, workers, tasks, minWidth = 0, minHeight = 0
                       }`}
                     >
                       {location && (
-                        <span className="absolute left-0.5 top-0 text-[9px] text-zinc-400" aria-hidden>
+                        <span className="absolute left-0.5 top-0 text-[9px] text-zinc-400 dark:text-zinc-500" aria-hidden>
                           {KIND_SYMBOL[location.kind]}
                         </span>
                       )}
