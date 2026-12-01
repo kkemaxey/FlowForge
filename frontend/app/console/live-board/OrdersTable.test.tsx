@@ -29,7 +29,7 @@ it("combines an order number with a status filter before pagination", async () =
   await user.click(screen.getByRole("button", { name: "Next" }));
   await user.type(screen.getByRole("searchbox"), "#1");
   expect(screen.getAllByRole("link")).toHaveLength(2); // #10 and #1
-  await user.selectOptions(screen.getByLabelText("Order status"), "late");
+  await user.selectOptions(screen.getByRole("combobox", { name: "Filter orders by status" }), "late");
   expect(screen.getAllByRole("link")).toHaveLength(1);
   expect(screen.getByRole("link", { name: "#1" })).toBeVisible();
   await user.type(screen.getByRole("searchbox"), "0");

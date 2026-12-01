@@ -9,11 +9,15 @@ export interface PageNotes {
   admin: string;
 }
 
+/**
+ * Page header - mobile-first responsive.
+ * Title scales from sm on mobile to lg on desktop.
+ */
 export function PageHeader({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
-    <header>
-      <h1 className="text-xl font-semibold text-zinc-900 dark:text-zinc-100">{title}</h1>
-      {subtitle && <p className="mt-0.5 text-sm text-zinc-500">{subtitle}</p>}
+    <header className="mb-4">
+      <h1 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 sm:text-xl lg:text-2xl">{title}</h1>
+      {subtitle && <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400 sm:text-sm">{subtitle}</p>}
     </header>
   );
 }

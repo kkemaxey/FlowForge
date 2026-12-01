@@ -111,16 +111,16 @@ function ExceptionBanner({ tasks, metrics }: { tasks: Task[]; metrics: LiveMetri
   );
 }
 
-// How many tasks are in each status right now.
+// Task count boxes - mobile-first responsive: 2 columns on mobile, 4 on desktop
 function TaskSummary({ counts }: { counts: Record<LiveTaskStatus, number> }) {
   return (
     <div>
-      <h3 className="mb-1.5 text-xs font-medium text-zinc-500">Tasks by status</h3>
-      <div className="grid grid-cols-4 gap-2 text-center">
+      <h3 className="mb-3 text-sm font-medium text-zinc-700 dark:text-zinc-300">Tasks by status</h3>
+      <div className="grid min-w-0 grid-cols-2 gap-2 text-center sm:grid-cols-4">
         {TASK_STATUSES.map(({ status, label, className }) => (
-          <div key={status} className="rounded-md bg-zinc-50 px-1 py-2 dark:bg-zinc-900">
-            <p className={`text-lg font-semibold tabular-nums ${className}`}>{counts[status] ?? 0}</p>
-            <p className="text-[11px] text-zinc-500">{label}</p>
+          <div key={status} className="rounded-md bg-zinc-50 px-2 py-3 dark:bg-zinc-900 sm:px-1 sm:py-2">
+            <p className={`text-lg font-semibold tabular-nums sm:text-xl ${className}`}>{counts[status] ?? 0}</p>
+            <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400 sm:text-[11px]">{label}</p>
           </div>
         ))}
       </div>
@@ -128,8 +128,7 @@ function TaskSummary({ counts }: { counts: Record<LiveTaskStatus, number> }) {
   );
 }
 
-// Orders table, newest first. Late orders get a red row and red due time. Each order number links to its
-// detail page.
+// Orders table - mobile-first responsive layout
 export function OrdersTable({ orders }: { orders: Order[] }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
@@ -138,19 +137,39 @@ export function OrdersTable({ orders }: { orders: Order[] }) {
     String(order.id).includes(number) && (status === "all" || order.status === status)
   );
   const { rows, ...pagination } = usePagination(sortNewestFirst(filtered));
-  const input = "rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900";
+  const input = "rounded-md border border-zinc-300 bg-white px-3 py-2 text-xs font-medium dark:border-zinc-700 dark:bg-zinc-900 sm:text-sm";
 
   return (
-    <div>
-      <h3 className="mb-1.5 text-xs font-medium text-zinc-500">Orders</h3>
-      <div className="my-3 flex flex-wrap items-end gap-3 text-sm">
-        <label className="grid gap-1">Search recent orders
-          <input type="search" className={input} placeholder="Order number" value={query}
-            onChange={(event) => { setQuery(event.target.value); pagination.setPage(1); }} />
+    <div className="min-w-0">
+      <h3 className="mb-3 text-sm font-medium text-zinc-700 dark:text-zinc-300">Orders</h3>
+      
+      {/* Filter controls - stack on mobile, inline on desktop */}
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+        <label className="grid gap-1 flex-1">
+          <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Search recent orders</span>
+          <input
+            type="search"
+            className={input}
+            placeholder="Order number"
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              pagination.setPage(1);
+            }}
+            aria-label="Search orders by number"
+          />
         </label>
-        <label className="grid gap-1">Order status
-          <select className={input} value={status}
-            onChange={(event) => { setStatus(event.target.value); pagination.setPage(1); }}>
+        <label className="grid gap-1 sm:flex-shrink-0">
+          <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">Status</span>
+          <select
+            className={input}
+            value={status}
+            onChange={(event) => {
+              setStatus(event.target.value);
+              pagination.setPage(1);
+            }}
+            aria-label="Filter orders by status"
+          >
             <option value="all">All statuses</option>
             <option value="new">New</option>
             <option value="in_progress">In progress</option>
@@ -159,22 +178,35 @@ export function OrdersTable({ orders }: { orders: Order[] }) {
           </select>
         </label>
         {(query || status !== "all") && (
-          <button type="button" className="px-2 py-2 underline"
-            onClick={() => { setQuery(""); setStatus("all"); pagination.setPage(1); }}>Clear filters</button>
+          <button
+            type="button"
+            className="rounded-md border border-zinc-300 px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-900 sm:py-2"
+            onClick={() => {
+              setQuery("");
+              setStatus("all");
+              pagination.setPage(1);
+            }}
+          >
+            Clear filters
+          </button>
         )}
       </div>
+
+      {/* Results */}
       {rows.length === 0 ? (
-        <p role="status" className="text-sm text-zinc-500">{orders.length ? "No recent orders match your filters." : "No orders yet."}</p>
+        <p role="status" className="text-sm text-zinc-500">
+          {orders.length ? "No recent orders match your filters." : "No orders yet."}
+        </p>
       ) : (
-        <div className="max-h-80 overflow-auto rounded-md border border-zinc-200 dark:border-zinc-800">
-          <table className="w-full text-left text-sm">
-            <thead className="sticky top-0 bg-zinc-50 text-xs text-zinc-500 dark:bg-zinc-900">
+        <div className="overflow-x-auto rounded-md border border-zinc-200 dark:border-zinc-800">
+          <table className="w-full text-left text-xs sm:text-sm">
+            <thead className="sticky top-0 bg-zinc-50 text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400">
               <tr>
-                <th className="px-3 py-2 font-medium">Order</th>
-                <th className="px-3 py-2 font-medium">Status</th>
-                <th className="px-3 py-2 text-right font-medium">Lines</th>
-                <th className="px-3 py-2 font-medium">Created</th>
-                <th className="px-3 py-2 font-medium">Due</th>
+                <th className="px-2 py-2 font-medium sm:px-3">Order</th>
+                <th className="px-2 py-2 font-medium sm:px-3">Status</th>
+                <th className="hidden px-3 py-2 text-right font-medium md:table-cell">Lines</th>
+                <th className="hidden px-3 py-2 font-medium lg:table-cell">Created</th>
+                <th className="px-2 py-2 font-medium sm:px-3">Due</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
@@ -182,22 +214,28 @@ export function OrdersTable({ orders }: { orders: Order[] }) {
                 const late = order.status === "late";
                 return (
                   <tr key={order.id} className={late ? "bg-red-50 dark:bg-red-950/40" : undefined}>
-                    <td className="px-3 py-2 font-mono text-zinc-900 dark:text-zinc-100">
+                    <td className="px-2 py-2 font-mono text-zinc-900 dark:text-zinc-100 sm:px-3">
                       <Link href={`/orders/${order.id}`} className="underline underline-offset-2">
                         #{order.id}
                       </Link>
                     </td>
-                    <td className="px-3 py-2">
-                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${ORDER_BADGE[order.status]}`}>
+                    <td className="px-2 py-2 sm:px-3">
+                      <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${ORDER_BADGE[order.status]}`}>
                         {order.status.replace("_", " ")}
                       </span>
                     </td>
-                    <td className="px-3 py-2 text-right tabular-nums">{order.lines.length}</td>
-                    <td className="px-3 py-2 tabular-nums text-zinc-600 dark:text-zinc-400">{formatTime(order.created_at)}</td>
+                    <td className="hidden px-3 py-2 text-right tabular-nums md:table-cell">{order.lines.length}</td>
+                    <td className="hidden px-3 py-2 tabular-nums text-zinc-600 dark:text-zinc-400 lg:table-cell text-xs">
+                      {formatTime(order.created_at)}
+                    </td>
                     <td
-                      className={`px-3 py-2 tabular-nums ${late ? "font-medium text-red-700 dark:text-red-400" : "text-zinc-600 dark:text-zinc-400"}`}
+                      className={`px-2 py-2 tabular-nums sm:px-3 ${
+                        late
+                          ? "font-medium text-red-700 dark:text-red-400"
+                          : "text-zinc-600 dark:text-zinc-400"
+                      }`}
                     >
-                      {formatTime(order.due_at)}
+                      <span className="text-xs">{formatTime(order.due_at)}</span>
                     </td>
                   </tr>
                 );

@@ -4,6 +4,23 @@ All notable changes to FlowForge are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.17.0] - 2026-11-30
+
+### Added
+
+- Responsive login page with client-side email and password validation
+- Navigation icons for all portal pages: Live Board, Warehouse, Floor Map, Dispatch, Exceptions, Metrics, Workforce, and Admin
+- FlowForge brand logo for the portal header
+- Mobile-first responsive layouts and mobile-friendly portal navigation
+- Color palette documentation (`lib/colors.ts`) with professional warehouse execution colors
+- Color showcase page (`app/colors/page.tsx`) displaying primary, secondary, success, danger, and status colors
+- Sidebar background color and improved navigation styling
+
+### Changed
+
+- Updated PortalNav to display icons next to navigation labels with responsive spacing
+- Enhanced portal layout header with gradient background and FlowForgeLogo
+- Improved login page styling with gradient background, decorative elements, and better visual hierarchy
 
 ## [0.16.0] - 2026-11-30
 
