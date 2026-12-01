@@ -4,6 +4,7 @@ import { signInWithEmailAndPassword } from "firebase/auth";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
+import { apiFetch } from "@/lib/api-client";
 import { getFirebaseAuth } from "@/lib/firebase";
 
 export default function LoginPage() {
@@ -11,15 +12,23 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    setSubmitting(true);
     try {
+      // 1. Firebase verifies the credentials and issues the user a token.
       await signInWithEmailAndPassword(getFirebaseAuth(), email, password);
+      // 2. Provision/sync this user in our users table and record the login.
+      //    apiFetch attaches the fresh Firebase token automatically.
+      await apiFetch("/auth/session", { method: "POST" });
+      // 3. Into the console.
       router.push("/console");
     } catch {
       setError("Sign-in failed. Check your email and password.");
+      setSubmitting(false);
     }
   }
 
@@ -44,8 +53,12 @@ export default function LoginPage() {
           required
         />
         {error && <p className="text-sm text-red-600">{error}</p>}
-        <button type="submit" className="rounded-md bg-zinc-900 px-4 py-2 text-white dark:bg-zinc-100 dark:text-zinc-900">
-          Sign in
+        <button
+          type="submit"
+          disabled={submitting}
+          className="rounded-md bg-zinc-900 px-4 py-2 text-white disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900"
+        >
+          {submitting ? "Signing in…" : "Sign in"}
         </button>
       </form>
     </main>
