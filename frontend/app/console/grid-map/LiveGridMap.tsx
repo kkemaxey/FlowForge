@@ -6,7 +6,6 @@ import { DEMO_WAREHOUSE } from "@/mocks/demoWarehouse";
 import { useConsoleData } from "../ConsoleData";
 import { GridMap } from "./GridMap";
 
-/** The grid map, fed by the console's live data. */
 export function LiveGridMap() {
   const { locations, workers, tasks, loading, error } = useConsoleData();
 

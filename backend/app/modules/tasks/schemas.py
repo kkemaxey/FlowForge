@@ -1,23 +1,22 @@
-"""Response bodies for /api/v1/tasks."""
 from pydantic import BaseModel
 
-from app.core.schemas import UtcDatetime
+from app.core.schemas import Id, UtcDatetime
 from app.modules.assignment.models import AssignmentSource
 from app.modules.tasks.models import TaskStatus
 from app.modules.warehouse.schemas import LocationOut
 
 
 class CurrentAssignmentOut(BaseModel):
-    assignment_id: int
-    worker_id: int
+    assignment_id: Id
+    worker_id: Id
     source: AssignmentSource
     assigned_at: UtcDatetime
 
 
 class TaskOut(BaseModel):
-    task_id: int
-    order_id: int
-    order_line_id: int
+    task_id: Id
+    order_id: Id
+    order_line_id: Id
     sku_code: str
     qty: int
     location: LocationOut
@@ -30,4 +29,4 @@ class TaskOut(BaseModel):
 
 class TaskListOut(BaseModel):
     items: list[TaskOut]
-    count: int  # number of items in this response
+    count: int

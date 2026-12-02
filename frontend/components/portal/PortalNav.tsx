@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { USE_MOCKS } from "@/lib/config";
 import type { Role } from "@/types";
 
 interface NavItem {
@@ -10,8 +11,6 @@ interface NavItem {
   label: string;
 }
 
-// Side navigation shared by every portal page. Supervisors and admins see the same links, and admins also
-// get the Setup section. There is one warehouse, so its name heads the list.
 export function PortalNav({ role, warehouseName }: { role: Role; warehouseName: string }) {
   const pathname = usePathname();
 
@@ -31,7 +30,7 @@ export function PortalNav({ role, warehouseName }: { role: Role; warehouseName: 
   return (
     <nav aria-label="Portal" className="flex flex-col gap-5 text-sm">
       <NavSection title={warehouseName} items={site} pathname={pathname} />
-      {role === "admin" && <NavSection title="Setup" items={setup} pathname={pathname} />}
+      {USE_MOCKS && role === "admin" && <NavSection title="Setup (wireframes)" items={setup} pathname={pathname} />}
     </nav>
   );
 }

@@ -1,14 +1,9 @@
 import os
 from pathlib import Path
 
-# Database tests run against the MySQL test database (TEST_DATABASE_URL, set in backend/.env and
-# loaded into the Docker backend container), never the dev database:
-#     docker compose exec backend pytest
-# Without TEST_DATABASE_URL (e.g. CI with no MySQL service yet) the app gets a throwaway SQLite
-# database and tests that use the `db` fixture are skipped. Set before the app is imported.
-TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
-os.environ["DATABASE_URL"] = TEST_DATABASE_URL or "sqlite://"
-# Tests run assigner passes themselves; the background loop would race them.
+TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL") or "sqlite://"
+USING_MYSQL = TEST_DATABASE_URL.startswith("mysql")
+os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["ASSIGNER_LOOP_ENABLED"] = "false"
 
 import pytest
@@ -16,10 +11,34 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core.database import SessionLocal, engine
+from app.core.database import Base, SessionLocal, engine
 from app.main import app
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
+
+MISSING_ID = "00000000-0000-7000-8000-000000000000"
+
+mysql_only = pytest.mark.skipif(not USING_MYSQL, reason="needs MySQL row locking; set TEST_DATABASE_URL")
+
+
+def pytest_configure(config) -> None:
+    config.addinivalue_line("markers", "no_auth: requests carry no signed-in user unless the test adds one")
+
+
+@pytest.fixture(autouse=True)
+def signed_in_admin(request):
+    if request.node.get_closest_marker("no_auth"):
+        yield
+        return
+    from app.modules.auth.models import User, UserRole
+    from app.modules.auth.service import current_app_user, require_supervisor
+
+    admin = User(id=MISSING_ID, firebase_uid="test-admin-uid", email="admin@flowforge.local", role=UserRole.admin)
+    for dependency in (current_app_user, require_supervisor):
+        app.dependency_overrides[dependency] = lambda: admin
+    yield
+    for dependency in (current_app_user, require_supervisor):
+        app.dependency_overrides.pop(dependency, None)
 
 
 @pytest.fixture
@@ -29,9 +48,9 @@ def client() -> TestClient:
 
 @pytest.fixture(scope="session")
 def migrated_db() -> None:
-    """Bring the test database schema to the latest migration, once per test run."""
-    if not TEST_DATABASE_URL:
-        pytest.skip("needs MySQL: run inside Docker with `docker compose exec backend pytest`")
+    if not USING_MYSQL:
+        Base.metadata.create_all(engine)
+        return
     from alembic import command
     from alembic.config import Config
 
@@ -42,32 +61,24 @@ def migrated_db() -> None:
 
 @pytest.fixture
 def db(migrated_db) -> Session:
-    """A session on an emptied test database.
-
-    DELETE is much faster than TRUNCATE on small InnoDB tables. The append-only events table
-    blocks DELETE with a trigger, so it is TRUNCATEd instead (TRUNCATE doesn't fire triggers).
-    The session sees a snapshot; call db.rollback() before reading rows that an API request wrote.
-    """
-    with engine.begin() as conn:
-        tables = [row[0] for row in conn.execute(text("SHOW TABLES")) if row[0] != "alembic_version"]
-        conn.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
-        for table in tables:
-            verb = "TRUNCATE TABLE" if table == "events" else "DELETE FROM"
-            conn.execute(text(f"{verb} `{table}`"))
-        conn.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
+    if USING_MYSQL:
+        with engine.begin() as conn:
+            tables = [row[0] for row in conn.execute(text("SHOW TABLES")) if row[0] != "alembic_version"]
+            conn.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
+            for table in tables:
+                verb = "TRUNCATE TABLE" if table == "events" else "DELETE FROM"
+                conn.execute(text(f"{verb} `{table}`"))
+            conn.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
+    else:
+        with engine.begin() as conn:
+            for table in reversed(Base.metadata.sorted_tables):
+                conn.execute(table.delete())
     with SessionLocal() as session:
         yield session
 
 
 @pytest.fixture
 def floor(db):
-    """Factories for a tiny warehouse, committed straight to the test database.
-
-    floor.order(...)              a new order (with one line); floor.order_id is the default one
-    floor.task(x, y, ...)         a task in its own bin at (x, y), on the default order unless given
-    floor.worker(x, y, ...)       a worker
-    floor.assign(task, worker)    an open assignment (task and worker statuses are left as given)
-    """
     from datetime import datetime, timedelta
 
     from app.modules.assignment.models import Assignment, AssignmentSource
@@ -82,7 +93,7 @@ def floor(db):
     sku = Sku(code="SKU-T", name="Test shoe")
     db.add_all([run, sku])
     db.commit()
-    lines: dict[int, int] = {}  # order id -> its line id
+    lines: dict[int, int] = {}
 
     class Floor:
         run_id = run.id

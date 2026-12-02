@@ -1,6 +1,6 @@
-"""Orders and their lines. One order_lines row per SKU on the order."""
 import enum
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     Boolean,
@@ -14,8 +14,12 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.database import Base, BigId, Timestamp3, TinyInt, UnsignedInt, utcnow
+from app.core.database import Base, IdType, new_id, Timestamp3, TinyInt, UnsignedInt, utcnow
 
+
+if TYPE_CHECKING:
+    from app.modules.tasks.models import Task
+    from app.modules.warehouse.models import Sku
 
 class OrderStatus(str, enum.Enum):
     open = "open"
@@ -26,10 +30,10 @@ class Order(Base):
     __tablename__ = "orders"
     __table_args__ = (Index("orders_status_due_at_index", "status", "due_at"),)
 
-    id: Mapped[int] = mapped_column(BigId, primary_key=True)
-    run_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("sim_runs.id"))
-    # Unique so a retried intake request returns the existing order instead of a duplicate.
+    id: Mapped[str] = mapped_column(IdType, primary_key=True, default=new_id)
+    run_id: Mapped[str | None] = mapped_column(IdType, ForeignKey("sim_runs.id"))
     external_ref: Mapped[str] = mapped_column(String(64), unique=True)
+    replayed = False
     status: Mapped[OrderStatus] = mapped_column(
         Enum(OrderStatus, name="order_status", values_callable=lambda e: [m.value for m in e]),
         default=OrderStatus.open,
@@ -39,7 +43,6 @@ class Order(Base):
     due_at: Mapped[datetime | None] = mapped_column(Timestamp3)
     created_at: Mapped[datetime] = mapped_column(Timestamp3, default=utcnow)
     completed_at: Mapped[datetime | None] = mapped_column(Timestamp3)
-    # Changed only by explicit compare-and-set updates, never by the ORM.
     version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
     lines: Mapped[list["OrderLine"]] = relationship(
@@ -53,10 +56,12 @@ class OrderLine(Base):
         UniqueConstraint("order_id", "line_no", name="order_lines_order_id_line_no_unique"),
     )
 
-    id: Mapped[int] = mapped_column(BigId, primary_key=True)
-    order_id: Mapped[int] = mapped_column(BigId, ForeignKey("orders.id"))
+    id: Mapped[str] = mapped_column(IdType, primary_key=True, default=new_id)
+    order_id: Mapped[str] = mapped_column(IdType, ForeignKey("orders.id"))
     line_no: Mapped[int] = mapped_column(SmallInteger)
-    sku_id: Mapped[int] = mapped_column(Integer, ForeignKey("skus.id"))
+    sku_id: Mapped[str] = mapped_column(IdType, ForeignKey("skus.id"))
     qty_ordered: Mapped[int] = mapped_column(UnsignedInt)
 
     order: Mapped[Order] = relationship(back_populates="lines")
+    sku: Mapped["Sku"] = relationship(viewonly=True)
+    tasks: Mapped[list["Task"]] = relationship(viewonly=True, order_by="Task.id")

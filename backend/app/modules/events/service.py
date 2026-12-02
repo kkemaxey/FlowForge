@@ -1,4 +1,3 @@
-"""Metrics worked out from the event log, for the live board."""
 from datetime import datetime, timedelta
 
 from sqlalchemy import select
@@ -11,7 +10,6 @@ from app.modules.simulation.models import TaskException
 from app.modules.tasks.models import Task
 from app.modules.warehouse.models import Location
 
-# Hourly rates scale up what was picked in the last 5 minutes. The board labels the tile to match.
 RATE_WINDOW = timedelta(minutes=5)
 
 
@@ -28,7 +26,6 @@ def live_metrics(session: Session) -> LiveMetrics:
 
 
 def throughput(session: Session, minutes: int) -> list[ThroughputBucket]:
-    """One bucket per minute, oldest first, ending with the current minute. Empty minutes count as 0."""
     current_minute = utcnow().replace(second=0, microsecond=0)
     starts = [current_minute - timedelta(minutes=ago) for ago in range(minutes - 1, -1, -1)]
     units = dict.fromkeys(starts, 0)
@@ -42,7 +39,6 @@ def throughput(session: Session, minutes: int) -> list[ThroughputBucket]:
 
 
 def _picks_since(session: Session, since: datetime) -> list[tuple[datetime, int]]:
-    """(when, units) for each pick at or after since."""
     rows = session.execute(
         select(Event.occurred_at, Event.payload).where(Event.event_type == "task_picked", Event.occurred_at >= since)
     )

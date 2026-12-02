@@ -1,7 +1,9 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
+from app.core.schemas import Id
 from app.core.database import get_db
+from app.modules.auth.service import require_supervisor
 from app.modules.simulation import service
 from app.modules.simulation.schemas import (
     ActiveAssignmentListOut,
@@ -16,15 +18,18 @@ from app.modules.simulation.schemas import (
 router = APIRouter(prefix="/api/v1", tags=["simulation"])
 
 
-@router.post("/tasks/{task_id}/pick", response_model=PickOut)
-def pick_task(task_id: int, payload: PickCreate, db: Session = Depends(get_db)) -> PickOut:
-    """A worker finished picking: remove the stock, free the worker, and complete the order if done."""
+@router.post("/tasks/{task_id}/pick", response_model=PickOut, dependencies=[Depends(require_supervisor)])
+def pick_task(task_id: Id, payload: PickCreate, db: Session = Depends(get_db)) -> PickOut:
     return service.pick_task(db, task_id, payload.assignment_id)
 
 
-@router.post("/tasks/{task_id}/exceptions", response_model=ExceptionOut, status_code=201)
-def create_exception(task_id: int, payload: ExceptionCreate, db: Session = Depends(get_db)) -> ExceptionOut:
-    """A stockout, jam or worker going down interrupted an assignment: record it and recover the task."""
+@router.post(
+    "/tasks/{task_id}/exceptions",
+    response_model=ExceptionOut,
+    status_code=201,
+    dependencies=[Depends(require_supervisor)],
+)
+def create_exception(task_id: Id, payload: ExceptionCreate, db: Session = Depends(get_db)) -> ExceptionOut:
     return service.open_exception(db, task_id, payload)
 
 
@@ -36,17 +41,18 @@ def list_exceptions(
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
 ) -> ExceptionListOut:
-    """Exceptions, newest first."""
     return service.list_exceptions(db, only_open, limit)
 
 
 @router.get("/simulation/assignments/active", response_model=ActiveAssignmentListOut)
 def list_active_assignments(db: Session = Depends(get_db)) -> ActiveAssignmentListOut:
-    """Who is working on what. The simulator polls this every tick."""
     return service.active_assignments(db)
 
 
-@router.post("/simulation/workers/{worker_id}/recover", response_model=WorkerRecoveredOut)
-def recover_worker(worker_id: int, db: Session = Depends(get_db)) -> WorkerRecoveredOut:
-    """Bring a worker that went down back to idle, so the assigner can use them again."""
+@router.post(
+    "/simulation/workers/{worker_id}/recover",
+    response_model=WorkerRecoveredOut,
+    dependencies=[Depends(require_supervisor)],
+)
+def recover_worker(worker_id: Id, db: Session = Depends(get_db)) -> WorkerRecoveredOut:
     return service.recover_worker(db, worker_id)

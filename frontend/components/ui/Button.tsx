@@ -23,10 +23,6 @@ const sizeClasses: Record<ButtonSize, string> = {
   lg: "px-4 py-3 text-base font-medium",
 };
 
-/**
- * Reusable Button component with variants, sizes, and loading state.
- * Mobile-first: optimized for touch targets (44px min height on mobile).
- */
 export function Button({
   children,
   variant = "primary",

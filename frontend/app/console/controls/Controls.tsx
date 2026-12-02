@@ -1,19 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 
 import { Card } from "@/components/ui/Card";
 import { apiFetch, ApiRequestError } from "@/lib/api-client";
 
 import { useConsoleData, USE_MOCKS } from "../ConsoleData";
-
-const GENERATOR_POLL_MS = 5000;
-
-interface GeneratorStatus {
-  running: boolean;
-  created: number;
-  rejected: number;
-}
+import { shortId } from "@/lib/shortId";
 
 function errorCode(err: unknown): string | undefined {
   return err instanceof ApiRequestError ? err.code : undefined;
@@ -25,45 +18,19 @@ const field =
   "rounded-md border border-zinc-300 bg-white px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900";
 
 export function Controls() {
-  const { tasks, workers, error, refresh } = useConsoleData();
+  const { tasks, workers, error, refresh, generator } = useConsoleData();
   const [taskId, setTaskId] = useState("");
   const [workerId, setWorkerId] = useState("");
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [completeOrders, setCompleteOrders] = useState<Set<number>>(new Set());
+  const [completeOrders, setCompleteOrders] = useState<Set<string>>(new Set());
   const [orderMessage, setOrderMessage] = useState<string | null>(null);
-  const [generator, setGenerator] = useState<GeneratorStatus | null>(null);
   const [generatorMessage, setGeneratorMessage] = useState<string | null>(null);
-
-  const refreshGenerator = useCallback(async () => {
-    if (USE_MOCKS) return;
-    setGenerator(await apiFetch<GeneratorStatus>("/api/v1/generator"));
-  }, []);
-
-  // The generator's counts change on their own, so poll them while the panel is open.
-  useEffect(() => {
-    if (USE_MOCKS) return;
-    let cancelled = false;
-    async function load() {
-      try {
-        const status = await apiFetch<GeneratorStatus>("/api/v1/generator");
-        if (!cancelled) setGenerator(status);
-      } catch {
-        // The console's own error message already says the backend is unreachable.
-      }
-    }
-    void load();
-    const id = setInterval(load, GENERATOR_POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(id);
-    };
-  }, []);
 
   const reassignable = tasks.filter((t) => t.status !== "picked");
   const idleWorkers = workers.filter((w) => w.status === "idle" && w.is_active);
-  const orderIds = [...new Set(tasks.map((t) => t.order_id))].sort((a, b) => a - b);
+  const orderIds = [...new Set(tasks.map((t) => t.order_id))].sort(); // UUIDv7: text order is creation order
   const selected = tasks.find((t) => String(t.task_id) === taskId);
 
   async function reassign() {
@@ -72,17 +39,17 @@ export function Controls() {
     setMessage(null);
     try {
       if (USE_MOCKS) {
-        setMessage(`Mock: task ${selected.task_id} would go to worker ${workerId}.`);
+        setMessage(`Mock: task ${shortId(selected.task_id)} would go to worker ${shortId(workerId)}.`);
       } else {
         await apiFetch(`/api/v1/tasks/${selected.task_id}/reassign`, {
           method: "POST",
           body: JSON.stringify({
-            worker_id: Number(workerId),
+            worker_id: workerId,
             expected_version: selected.version,
             ...(reason.trim() && { reason: reason.trim() }),
           }),
         });
-        setMessage(`Task ${selected.task_id} reassigned.`);
+        setMessage(`Task ${shortId(selected.task_id)} reassigned.`);
         setReason("");
         setWorkerId("");
         await refresh();
@@ -100,23 +67,25 @@ export function Controls() {
     }
   }
 
-  async function expedite(orderId: number) {
+  async function expedite(orderId: string) {
     setOrderMessage(null);
     try {
       if (USE_MOCKS) {
-        setOrderMessage(`Mock: order ${orderId} moved to front of queue.`);
+        setOrderMessage(`Mock: order ${shortId(orderId)} moved to front of queue.`);
         return;
       }
-      await apiFetch(`/api/v1/orders/${orderId}/expedite`, { method: "POST" });
-      setOrderMessage(`Order ${orderId} moved to front of queue.`);
+      const order = await apiFetch<{ status: string }>(`/api/v1/orders/${orderId}/expedite`, { method: "POST" });
+      if (order.status === "complete") {
+        setCompleteOrders((prev) => new Set(prev).add(orderId));
+        setOrderMessage(`Order ${shortId(orderId)} is already complete.`);
+        return;
+      }
+      setOrderMessage(`Order ${shortId(orderId)} moved to front of queue.`);
       await refresh();
     } catch (err) {
       const code = errorCode(err);
-      if (code === "order_complete") {
-        setCompleteOrders((prev) => new Set(prev).add(orderId));
-        setOrderMessage(`Order ${orderId} is already complete.`);
-      } else if (code === "version_conflict") {
-        setOrderMessage(`Order ${orderId} changed at the same time. Try again.`);
+      if (code === "version_conflict") {
+        setOrderMessage(`Order ${shortId(orderId)} changed at the same time. Try again.`);
       } else {
         setOrderMessage("Expedite failed.");
       }
@@ -134,7 +103,7 @@ export function Controls() {
         method: "POST",
         ...(action === "start" && { body: JSON.stringify({ order_rate: 30, seed: 480 }) }),
       });
-      await refreshGenerator();
+      await refresh();
     } catch {
       setGeneratorMessage(`Could not ${action} the generator.`);
     }
@@ -151,8 +120,8 @@ export function Controls() {
               <option value="">Select a task…</option>
               {reassignable.map((t) => (
                 <option key={t.task_id} value={t.task_id}>
-                  Task {t.task_id} · order {t.order_id} · {t.status}
-                  {t.current_assignment ? ` · worker ${t.current_assignment.worker_id}` : ""}
+                  Task {shortId(t.task_id)} · order {shortId(t.order_id)} · {t.status}
+                  {t.current_assignment ? ` · worker ${shortId(t.current_assignment.worker_id)}` : ""}
                 </option>
               ))}
             </select>
@@ -188,7 +157,7 @@ export function Controls() {
             {orderIds.map((id) => (
               <li key={id}>
                 <button className={btn} disabled={completeOrders.has(id)} onClick={() => expedite(id)}>
-                  Order {id}: Expedite{completeOrders.has(id) ? " (complete)" : ""}
+                  Order {shortId(id)}: Expedite{completeOrders.has(id) ? " (complete)" : ""}
                 </button>
               </li>
             ))}

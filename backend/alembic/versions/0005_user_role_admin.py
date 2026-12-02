@@ -1,14 +1,3 @@
-"""Add the 'admin' value to the user_role enum.
-
-Uses batch_alter_table so it runs on both MySQL (emits ALTER) and SQLite (table
-copy), since the test DB is SQLite. Existing 'supervisor' rows are untouched; the
-downgrade narrows the enum back and is only safe while no row uses 'admin'.
-
-Revision ID: 0005
-Revises: 0004
-Create Date: 2026-12-01
-
-"""
 from typing import Sequence, Union
 
 from alembic import op

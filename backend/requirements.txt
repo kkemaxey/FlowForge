@@ -6,6 +6,9 @@ pymysql==1.1.1
 cryptography==44.0.0
 firebase-admin==6.6.0
 python-dotenv==1.0.1
+# Hungarian matching for the assigner (scipy.optimize.linear_sum_assignment)
+numpy==2.1.3
+scipy==1.14.1
 
 # Testing
 pytest==8.3.4

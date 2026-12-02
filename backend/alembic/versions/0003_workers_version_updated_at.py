@@ -1,10 +1,3 @@
-"""Workers: version (optimistic concurrency) and updated_at.
-
-Revision ID: 0003
-Revises: 0002
-Create Date: 2026-11-03
-
-"""
 from typing import Sequence, Union
 
 from alembic import op
@@ -19,7 +12,6 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     op.add_column("workers", sa.Column("version", sa.Integer(), server_default="0", nullable=False))
-    # The server default gives existing rows a value; the app sets it on every write.
     op.add_column(
         "workers",
         sa.Column(

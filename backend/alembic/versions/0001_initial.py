@@ -1,10 +1,3 @@
-"""Initial empty baseline.
-
-Revision ID: 0001
-Revises:
-Create Date: 2026-09-29
-
-"""
 from typing import Sequence, Union
 
 revision: str = "0001"

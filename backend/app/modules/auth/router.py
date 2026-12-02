@@ -1,4 +1,3 @@
-"""Auth endpoints: provision/sync the app user, and read the current user."""
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
@@ -20,7 +19,6 @@ def create_session(
     token: dict = Depends(get_current_user),
     session: Session = Depends(get_db),
 ) -> User:
-    """Called right after Firebase sign-in. Writes the user row and a login event."""
     return service.provision_user(session, token)
 
 

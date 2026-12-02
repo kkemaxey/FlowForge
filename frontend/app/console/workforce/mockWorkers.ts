@@ -3,18 +3,14 @@ import { DEMO_WORKERS } from "@/mocks/demoWarehouse";
 import type { Worker } from "@/types";
 
 import type { CreateWorkerBody, UpdateWorkerBody, WorkerChanges } from "./data";
-
-// In-browser stand-in for /api/v1/workers, seeded with the demo warehouse's 10 workers. It follows the
-// backend's rules (field limits, version compare-and-set, soft delete) and throws the same
-// ApiRequestError the real client does, so the UI behaves the same in both modes. State lives in this
-// module, so it resets on a full page reload.
+import { mockId } from "@/mocks/mockId";
 
 const BASE = "/api/v1/workers";
 const MOCK_LATENCY_MS = 150;
 
 const seededAt = new Date().toISOString();
 const workers: Worker[] = DEMO_WORKERS.map((w) => ({
-  worker_id: w.id,
+  worker_id: mockId(w.id),
   name: w.name,
   kind: w.kind,
   status: "idle",
@@ -26,7 +22,7 @@ const workers: Worker[] = DEMO_WORKERS.map((w) => ({
   created_at: seededAt,
   updated_at: seededAt,
 }));
-let nextId = Math.max(...workers.map((w) => w.worker_id)) + 1;
+let nextId = Math.max(...DEMO_WORKERS.map((w) => w.id)) + 1;
 
 const delay = () => new Promise((resolve) => setTimeout(resolve, MOCK_LATENCY_MS));
 const copy = (worker: Worker): Worker => ({ ...worker });
@@ -35,7 +31,6 @@ function apiError(method: string, path: string, status: number, code: string, de
   return new ApiRequestError(`${method} ${path} failed: ${status}`, status, { code, detail, errors });
 }
 
-// Same limits as the backend's WorkerCreate / WorkerUpdate. Returns the problems found, first field first.
 function fieldProblems(fields: WorkerChanges): ApiFieldError[] {
   const problems: ApiFieldError[] = [];
   if (fields.name !== undefined) {
@@ -66,7 +61,7 @@ function throwIfInvalid(method: string, path: string, fields: WorkerChanges) {
   throw apiError(method, path, 422, "validation_error", `${first.loc[first.loc.length - 1]}: ${first.msg}`, problems);
 }
 
-function findWorker(method: string, path: string, workerId: number): Worker {
+function findWorker(method: string, path: string, workerId: string): Worker {
   const worker = workers.find((w) => w.worker_id === workerId);
   if (!worker) throw apiError(method, path, 404, "worker_not_found", `Worker ${workerId} not found`);
   return worker;
@@ -82,7 +77,7 @@ export async function mockCreateWorker(body: CreateWorkerBody): Promise<Worker> 
   throwIfInvalid("POST", BASE, body);
   const now = new Date().toISOString();
   const worker: Worker = {
-    worker_id: nextId++,
+    worker_id: mockId(nextId++),
     name: body.name.trim(),
     kind: body.kind,
     status: "idle",
@@ -98,17 +93,16 @@ export async function mockCreateWorker(body: CreateWorkerBody): Promise<Worker> 
   return copy(worker);
 }
 
-export async function mockUpdateWorker(workerId: number, body: UpdateWorkerBody): Promise<Worker> {
+export async function mockUpdateWorker(workerId: string, body: UpdateWorkerBody): Promise<Worker> {
   await delay();
   const path = `${BASE}/${workerId}`;
   const { expected_version, ...requested } = body;
-  throwIfInvalid("PATCH", path, requested);
+  throwIfInvalid("PUT", path, requested);
 
-  // Same order of checks as the backend: exists, version, active, busy.
-  const worker = findWorker("PATCH", path, workerId);
+  const worker = findWorker("PUT", path, workerId);
   if (worker.version !== expected_version) {
     throw apiError(
-      "PATCH",
+      "PUT",
       path,
       409,
       "version_conflict",
@@ -116,7 +110,7 @@ export async function mockUpdateWorker(workerId: number, body: UpdateWorkerBody)
     );
   }
   if (!worker.is_active) {
-    throw apiError("PATCH", path, 409, "worker_inactive", `Worker ${workerId} is deactivated and cannot be edited`);
+    throw apiError("PUT", path, 409, "worker_inactive", `Worker ${workerId} is deactivated and cannot be edited`);
   }
 
   if (requested.name !== undefined) requested.name = requested.name.trim();
@@ -126,15 +120,14 @@ export async function mockUpdateWorker(workerId: number, body: UpdateWorkerBody)
   if (changes.length === 0) return copy(worker); // nothing to change: no version bump
 
   if ((changes.includes("x") || changes.includes("y")) && worker.status === "busy") {
-    throw apiError("PATCH", path, 409, "worker_busy", `Worker ${workerId} is busy; it can be moved once it is idle`);
+    throw apiError("PUT", path, 409, "worker_busy", `Worker ${workerId} is busy; it can be moved once it is idle`);
   }
 
   Object.assign(worker, requested, { version: worker.version + 1, updated_at: new Date().toISOString() });
   return copy(worker);
 }
 
-// The mock has no assignments, so worker_has_open_assignment never happens here.
-export async function mockDeactivateWorker(workerId: number): Promise<void> {
+export async function mockDeactivateWorker(workerId: string): Promise<void> {
   await delay();
   const worker = findWorker("DELETE", `${BASE}/${workerId}`, workerId);
   if (!worker.is_active) return; // already deactivated: a no-op, like the backend

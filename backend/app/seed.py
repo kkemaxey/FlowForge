@@ -1,19 +1,3 @@
-"""Load demo warehouse data: grid, SKUs, inventory, workers, a supervisor, and one sim run.
-
-Run inside the backend container after migrating:
-    docker compose exec backend python -m app.seed
-
-Deterministic (fixed random seed), so every teammate gets the same warehouse. Refuses to run
-if locations already exist; wipe with `docker compose down -v` and re-migrate to start over.
-
-Layout (10 x 10, x = column, y = row):
-    y = 0          pick stations at x = 3, 6
-    y = 1..8       storage racks in column pairs (1,2) (4,5) (7,8); columns 0, 3, 6, 9 are
-                   walkways. Zone A is the front half (y = 1..4), zone B the back (y = 5..8).
-                   Each rack pair is one aisle per zone: A1 A2 A3, B1 B2 B3.
-    y = 9          open floor along the back, where the robots start
-No docks or chargers for now: nothing in the MVP uses them.
-"""
 import random
 
 from sqlalchemy import func, select
@@ -35,10 +19,8 @@ SKU_NAMES = [
     "Salomon XT-6", "Hoka Clifton 9", "On Cloud 5", "Timberland 6-Inch Boot", "Crocs Classic Clog",
 ]
 
-# SKUs stocked thinly across several bins, so an order for a few units must split into tasks.
-SPLIT_SKUS = {"SKU-0001": (3, 4), "SKU-0002": (3, 3), "SKU-0003": (2, 5)}  # code: (bins, qty per bin)
+SPLIT_SKUS = {"SKU-0001": (3, 4), "SKU-0002": (3, 3), "SKU-0003": (2, 5)}
 
-# Humans start along the front walkway near the pick stations; robots start at the back.
 WORKERS = [
     ("Alex", WorkerKind.human, 0, 0),
     ("Sam", WorkerKind.human, 3, 0),
@@ -93,7 +75,7 @@ def seed() -> None:
         locations = build_locations()
         skus = [Sku(code=f"SKU-{i:04d}", name=name) for i, name in enumerate(SKU_NAMES, start=1)]
         session.add_all(locations + skus)
-        session.flush()  # assigns ids, needed for inventory rows
+        session.flush()
 
         storage = [loc for loc in locations if loc.kind is LocationKind.storage]
         inventory = build_inventory(rng, skus, storage)

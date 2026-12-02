@@ -1,13 +1,3 @@
-"""Exceptions: the run they belong to, the quantity found, and where the task was rerouted.
-
-from_location_id is NOT NULL with no default. That is safe because nothing has written to
-exceptions before this migration, so the table is empty.
-
-Revision ID: 0004
-Revises: 0003
-Create Date: 2026-11-03
-
-"""
 from typing import Sequence, Union
 
 from alembic import op
@@ -37,7 +27,6 @@ def downgrade() -> None:
     op.drop_constraint("exceptions_rerouted_to_location_id_foreign", "exceptions", type_="foreignkey")
     op.drop_constraint("exceptions_from_location_id_foreign", "exceptions", type_="foreignkey")
     op.drop_constraint("exceptions_run_id_foreign", "exceptions", type_="foreignkey")
-    # MySQL keeps the indexes it created for the foreign keys; dropping each column removes its index.
     op.drop_column("exceptions", "rerouted_to_location_id")
     op.drop_column("exceptions", "from_location_id")
     op.drop_column("exceptions", "qty_found")

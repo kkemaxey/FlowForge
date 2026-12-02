@@ -1,32 +1,21 @@
-"""Order intake: write the order and its lines, turn each line into pick tasks, reserve stock.
-
-Everything for one order (order, lines, tasks, reservations, events) commits in one
-transaction, so a failure anywhere leaves nothing behind.
-"""
-from collections import defaultdict
-from collections.abc import Sequence
-
-from sqlalchemy import select, update
+from sqlalchemy import Select, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
-from app.core.database import utcnow
+from app.core.database import new_id, utcnow
 from app.core.errors import ApiError
 from app.modules.events.models import Event
 from app.modules.orders.models import Order, OrderLine, OrderStatus
 from app.modules.orders.schemas import OrderCreate, OrderLineOut, OrderListOut, OrderOut, OrderTaskOut
 from app.modules.simulation.models import SimRun
 from app.modules.tasks.models import Task, TaskStatus
-from app.modules.warehouse.models import Inventory, Location, Sku
+from app.modules.warehouse.models import Inventory, Sku
 from app.modules.warehouse.schemas import LocationOut
 
-# Expedited work sorts ahead of everything else in the queue: intake priorities are capped at 100.
 EXPEDITE_PRIORITY = 110
 
 
 class InsufficientStock(ApiError):
-    """409: a line asks for more of a SKU than is unreserved across all its bins."""
-
     def __init__(self, sku_code: str, requested: int, available: int) -> None:
         super().__init__(
             409,
@@ -37,48 +26,34 @@ class InsufficientStock(ApiError):
         self.available = available
 
 
-def create_order(session: Session, payload: OrderCreate) -> tuple[Order, bool]:
-    """Intake one order. Returns (order, created); created is False for a replayed external_ref."""
-    existing = _find_by_ref(session, payload.external_ref)
-    if existing is not None:
-        return existing, False
-
+def create_order(session: Session, payload: OrderCreate) -> Order:
     try:
         order = _intake(session, payload)
         session.commit()
     except IntegrityError:
         session.rollback()
-        # An identical request committed between our check and our insert: treat it as a replay.
-        existing = _find_by_ref(session, payload.external_ref)
-        if existing is not None:
-            return existing, False
-        raise
+        existing = session.scalar(select(Order).where(Order.external_ref == payload.external_ref))
+        if existing is None:
+            raise
+        existing.replayed = True
+        return existing
     except Exception:
         session.rollback()
         raise
-    return order, True
+    return order
 
 
-def get_order(session: Session, order_id: int) -> Order:
+def get_order(session: Session, order_id: str) -> Order:
     order = session.get(Order, order_id)
     if order is None:
         raise ApiError(404, "order_not_found", f"Order {order_id} not found")
     return order
 
 
-def expedite_order(session: Session, order_id: int) -> Order:
-    """Mark the order expedited and move its unfinished tasks to the front of the queue.
-
-    Raises the priority of every task not yet picked (not only open ones), so a task that is
-    assigned now but later sent back to the queue (stockout reroute, worker down) keeps its place.
-    This only reorders the queue: greedy_v1 pairs by distance and ignores priority. Expediting an
-    already-expedited order is a no-op that returns it unchanged.
-    """
+def expedite_order(session: Session, order_id: str) -> Order:
     try:
         order = get_order(session, order_id)
-        if order.status is OrderStatus.complete:
-            raise ApiError(409, "order_complete", f"Order {order_id} is already complete")
-        if order.expedited:
+        if order.expedited or order.status is OrderStatus.complete:
             return order
 
         marked = session.execute(
@@ -113,83 +88,70 @@ def expedite_order(session: Session, order_id: int) -> Order:
 
 
 def list_orders(session: Session, limit: int) -> OrderListOut:
-    """Orders, newest first. id breaks ties between orders created in the same millisecond."""
-    orders = session.scalars(select(Order).order_by(Order.created_at.desc(), Order.id.desc()).limit(limit)).all()
-    items = _orders_out(session, orders)
+    query = select(Order).order_by(Order.created_at.desc(), Order.id.desc()).limit(limit)
+    items = [_order_out(order) for order in session.scalars(_with_details(query))]
     return OrderListOut(items=items, count=len(items))
 
 
 def order_out(session: Session, order: Order) -> OrderOut:
-    """The order with its lines, and each line's tasks with their bin locations."""
-    return _orders_out(session, [order])[0]
+    return get_order_out(session, order.id)
 
 
-def _orders_out(session: Session, orders: Sequence[Order]) -> list[OrderOut]:
-    """Build the response for many orders in two queries, however many orders there are."""
-    if not orders:
-        return []
-    order_ids = [order.id for order in orders]
+def get_order_out(session: Session, order_id: str) -> OrderOut:
+    order = session.scalars(_with_details(select(Order).where(Order.id == order_id))).one_or_none()
+    if order is None:
+        raise ApiError(404, "order_not_found", f"Order {order_id} not found")
+    return _order_out(order)
 
-    lines_by_order: dict[int, list[tuple[OrderLine, str]]] = defaultdict(list)
-    for line, code in session.execute(
-        select(OrderLine, Sku.code)
-        .join(Sku, Sku.id == OrderLine.sku_id)
-        .where(OrderLine.order_id.in_(order_ids))
-        .order_by(OrderLine.line_no)
-    ):
-        lines_by_order[line.order_id].append((line, code))
 
-    tasks_by_line: dict[int, list[OrderTaskOut]] = defaultdict(list)
-    for task, location in session.execute(
-        select(Task, Location)
-        .join(Location, Location.id == Task.location_id)
-        .where(Task.order_id.in_(order_ids))
-        .order_by(Task.id)
-    ):
-        tasks_by_line[task.order_line_id].append(
-            OrderTaskOut(
-                task_id=task.id,
-                qty=task.qty,
-                status=task.status,
-                version=task.version,
-                location=LocationOut.of(location),
+def _with_details(query: Select) -> Select:
+    return query.options(
+        selectinload(Order.lines).selectinload(OrderLine.sku),
+        selectinload(Order.lines).selectinload(OrderLine.tasks).selectinload(Task.location),
+    ).execution_options(populate_existing=True)
+
+
+def _order_out(order: Order) -> OrderOut:
+    return OrderOut(
+        order_id=order.id,
+        external_ref=order.external_ref,
+        run_id=order.run_id,
+        status=order.status,
+        priority=order.priority,
+        expedited=order.expedited,
+        due_at=order.due_at,
+        created_at=order.created_at,
+        completed_at=order.completed_at,
+        lines=[
+            OrderLineOut(
+                order_line_id=line.id,
+                sku_code=line.sku.code,
+                qty_ordered=line.qty_ordered,
+                tasks=[
+                    OrderTaskOut(
+                        task_id=task.id,
+                        qty=task.qty,
+                        status=task.status,
+                        version=task.version,
+                        location=LocationOut.of(task.location),
+                    )
+                    for task in line.tasks
+                ],
             )
-        )
-    return [
-        OrderOut(
-            order_id=order.id,
-            external_ref=order.external_ref,
-            run_id=order.run_id,
-            status=order.status,
-            priority=order.priority,
-            expedited=order.expedited,
-            due_at=order.due_at,
-            created_at=order.created_at,
-            completed_at=order.completed_at,
-            lines=[
-                OrderLineOut(
-                    order_line_id=line.id, sku_code=code, qty_ordered=line.qty_ordered, tasks=tasks_by_line[line.id]
-                )
-                for line, code in lines_by_order[order.id]
-            ],
-        )
-        for order in orders
-    ]
-
-
-def _find_by_ref(session: Session, external_ref: str) -> Order | None:
-    return session.scalar(select(Order).where(Order.external_ref == external_ref))
+            for line in order.lines
+        ],
+    )
 
 
 def _intake(session: Session, payload: OrderCreate) -> Order:
     if payload.run_id is not None and session.get(SimRun, payload.run_id) is None:
-        raise ApiError(422, "unknown_run", f"run_id {payload.run_id} does not exist")
+        raise ApiError(404, "unknown_run", f"run_id {payload.run_id} does not exist")
 
     codes = {line.sku_code for line in payload.lines}
     skus = {sku.code: sku for sku in session.scalars(select(Sku).where(Sku.code.in_(codes)))}
     missing = sorted(codes - skus.keys())
     if missing:
-        raise ApiError(422, "unknown_sku", f"Unknown sku_code: {', '.join(missing)}")
+        raise ApiError(404, "unknown_sku", f"Unknown sku_code: {', '.join(missing)}")
 
     order = Order(
         external_ref=payload.external_ref,
@@ -198,7 +160,7 @@ def _intake(session: Session, payload: OrderCreate) -> Order:
         due_at=payload.due_at,
     )
     session.add(order)
-    session.flush()  # assigns order.id
+    session.flush()
     session.add(
         Event(
             event_type="order_received",
@@ -208,15 +170,16 @@ def _intake(session: Session, payload: OrderCreate) -> Order:
         )
     )
 
+    stock = _lock_inventory(session, [sku.id for sku in skus.values()])
     for line_no, line_in in enumerate(payload.lines, start=1):
         sku = skus[line_in.sku_code]
-        line = OrderLine(order_id=order.id, line_no=line_no, sku_id=sku.id, qty_ordered=line_in.qty)
+        line = OrderLine(id=new_id(), order_id=order.id, line_no=line_no, sku_id=sku.id, qty_ordered=line_in.qty)
         session.add(line)
-        session.flush()
 
-        for bin_, qty in _allocate(session, sku, line_in.qty):
+        for bin_, qty in _allocate(stock[sku.id], sku, line_in.qty):
             bin_.qty_reserved += qty
             task = Task(
+                id=new_id(),
                 order_id=order.id,
                 order_line_id=line.id,
                 sku_id=sku.id,
@@ -225,7 +188,6 @@ def _intake(session: Session, payload: OrderCreate) -> Order:
                 priority=order.priority,
             )
             session.add(task)
-            session.flush()
             session.add(
                 Event(
                     event_type="task_created",
@@ -238,24 +200,26 @@ def _intake(session: Session, payload: OrderCreate) -> Order:
     return order
 
 
-def _allocate(session: Session, sku: Sku, qty: int) -> list[tuple[Inventory, int]]:
-    """Choose bins for qty units of sku and how many to take from each.
-
-    One bin if any bin can cover the whole line; otherwise split across bins, largest unreserved
-    stock first, so the line becomes as few tasks as possible. The SKU's inventory rows stay
-    locked (SELECT ... FOR UPDATE) until commit, so concurrent orders can't over-reserve.
-    """
+def _lock_inventory(session: Session, sku_ids: list[str]) -> dict[str, list[Inventory]]:
+    stock: dict[str, list[Inventory]] = {sku_id: [] for sku_id in sku_ids}
     rows = session.scalars(
-        select(Inventory).where(Inventory.sku_id == sku.id).order_by(Inventory.location_id).with_for_update()
-    ).all()
+        select(Inventory)
+        .where(Inventory.sku_id.in_(sku_ids))
+        .order_by(Inventory.sku_id, Inventory.location_id)
+        .with_for_update()
+    )
+    for row in rows:
+        stock[row.sku_id].append(row)
+    return stock
+
+
+def _allocate(rows: list[Inventory], sku: Sku, qty: int) -> list[tuple[Inventory, int]]:
     bins = sorted(
         (row for row in rows if row.qty_on_hand > row.qty_reserved),
         key=lambda row: (row.qty_reserved - row.qty_on_hand, row.location_id),
     )
     available = sum(row.qty_on_hand - row.qty_reserved for row in bins)
     if available < qty:
-        # TODO(team decision): insufficient_stock. Currently rejects the whole order with 409 and
-        # writes nothing (design doc default). Alternative: accept the order and open an exception.
         raise InsufficientStock(sku.code, qty, available)
 
     picks = []

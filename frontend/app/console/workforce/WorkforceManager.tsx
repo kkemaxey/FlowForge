@@ -21,9 +21,6 @@ import {
   type WorkerFormValues,
 } from "./workforceLogic";
 
-// Worker list with add, edit and deactivate. A Client Component because it holds form state and calls
-// the API from the browser. All rules (validation, what PATCH sends, error text) live in workforceLogic.ts.
-
 const STATUS_BADGE: Record<WorkerStatus, string> = {
   idle: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
   busy: "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300",
@@ -55,11 +52,10 @@ export function WorkforceManager() {
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const [confirmingId, setConfirmingId] = useState<number | null>(null);
-  const [deactivatingId, setDeactivatingId] = useState<number | null>(null);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [deactivatingId, setDeactivatingId] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
 
-  // Load (and reload) the list. Late responses are ignored once a newer load has started.
   useEffect(() => {
     let cancelled = false;
     listWorkers(showInactive)
@@ -131,7 +127,6 @@ export function WorkforceManager() {
       if (field) setFieldErrors((current) => ({ ...current, [field]: message }));
       else setFormError(message);
       if (shouldReload(err)) {
-        // The worker changed under us: close the stale form and show the fresh list.
         closeForm();
         setNotice({ tone: "error", text: message });
         reload();
@@ -239,8 +234,8 @@ function WorkerTable({
   onConfirmDeactivate,
 }: {
   workers: Worker[];
-  confirmingId: number | null;
-  deactivatingId: number | null;
+  confirmingId: string | null;
+  deactivatingId: string | null;
   onEdit: (worker: Worker) => void;
   onAskDeactivate: (worker: Worker) => void;
   onCancelDeactivate: () => void;

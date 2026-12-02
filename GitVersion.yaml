@@ -1,0 +1,6 @@
+# GitVersion settings. FlowForge's version lives in three places that must agree:
+#   this file (next-version), frontend/package.json ("version"), and the newest
+#   heading in CHANGELOG.md. scripts/check_versions.py checks them in CI.
+# Bump all three together when releasing.
+next-version: 0.17.0
+tag-prefix: "[vV]?"

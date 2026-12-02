@@ -1,13 +1,3 @@
-"""Workers: create, list, edit and soft delete.
-
-Edits and deletes are compare-and-set on workers.version, like tasks.transition(): the UPDATE
-only matches if the row still has the version the client read, so two supervisors editing the
-same worker can't silently overwrite each other (409 version_conflict). Both also lock the
-worker row first, so the assigner can't claim the worker between our checks and our write.
-
-Every change writes its event (worker_created, worker_updated, worker_deactivated) in the same
-transaction.
-"""
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -20,21 +10,8 @@ from app.modules.events.models import Event
 from app.modules.workforce.models import Worker, WorkerKind, WorkerStatus
 from app.modules.workforce.schemas import WorkerCreate, WorkerListOut, WorkerOut, WorkerUpdate
 
-# Position rule: x and y only have to be non-negative (enforced by WorkerCreate/WorkerUpdate).
-# There is no upper bound yet because nothing in the schema records the warehouse's size: the
-# locations table only has bins and stations, so the largest x/y in it undercounts the grid
-# (the seeded 10 x 10 warehouse has no rows in walkway column 9 or open-floor row 9, where
-# robots start).
-#
-# Planned (to agree with Kanayo, since it touches the shared core): add WAREHOUSE_WIDTH and
-# WAREHOUSE_HEIGHT to core/config.py (default 10 x 10, matching seed.py), then check
-# 0 <= x < width and 0 <= y < height in create_worker and in update_worker when x or y change,
-# raising ApiError(422, "position_off_grid", ...). Replace the settings with the warehouse's own
-# dimensions if a warehouses table is added later.
 
-
-def get_worker(session: Session, worker_id: int, for_update: bool = False) -> Worker:
-    """The worker, active or not, or a 404. for_update locks the row until commit/rollback."""
+def get_worker(session: Session, worker_id: str, for_update: bool = False) -> Worker:
     worker = session.get(Worker, worker_id, with_for_update=for_update, populate_existing=for_update)
     if worker is None:
         raise ApiError(404, "worker_not_found", f"Worker {worker_id} not found")
@@ -42,7 +19,6 @@ def get_worker(session: Session, worker_id: int, for_update: bool = False) -> Wo
 
 
 def list_idle_workers(session: Session) -> list[Worker]:
-    """Active workers free for a task, by id."""
     return list(
         session.scalars(
             select(Worker).where(Worker.status == WorkerStatus.idle, Worker.is_active.is_(True)).order_by(Worker.id)
@@ -95,15 +71,13 @@ def create_worker(session: Session, payload: WorkerCreate) -> Worker:
     return worker
 
 
-def _version_conflict(worker_id: int, expected_version: int) -> ApiError:
+def _version_conflict(worker_id: str, expected_version: int) -> ApiError:
     return ApiError(
         409, "version_conflict", f"Worker {worker_id} is no longer at version {expected_version}; reload and retry"
     )
 
 
-def update_worker(session: Session, worker_id: int, payload: WorkerUpdate) -> Worker:
-    """Apply the fields that differ from the row. Sending only expected_version (or only
-    unchanged values) checks the version and returns the worker as is: no bump, no event."""
+def update_worker(session: Session, worker_id: str, payload: WorkerUpdate) -> Worker:
     try:
         worker = get_worker(session, worker_id, for_update=True)
         expected = payload.expected_version
@@ -115,7 +89,7 @@ def update_worker(session: Session, worker_id: int, payload: WorkerUpdate) -> Wo
         requested = payload.model_dump(exclude_unset=True, exclude={"expected_version"})
         changes = {field: value for field, value in requested.items() if getattr(worker, field) != value}
         if not changes:
-            session.rollback()  # release the row lock
+            session.rollback()
             return worker
 
         moving = "x" in changes or "y" in changes
@@ -144,7 +118,6 @@ def update_worker(session: Session, worker_id: int, payload: WorkerUpdate) -> Wo
         session.rollback()
         raise
 
-    # Mirror the new row on the loaded object without marking it dirty (no second UPDATE).
     for field, value in changes.items():
         set_committed_value(worker, field, value)
     set_committed_value(worker, "version", expected + 1)
@@ -152,8 +125,7 @@ def update_worker(session: Session, worker_id: int, payload: WorkerUpdate) -> Wo
     return worker
 
 
-def deactivate_worker(session: Session, worker_id: int) -> None:
-    """Soft delete: the row stays for assignment history. Already inactive is a no-op."""
+def deactivate_worker(session: Session, worker_id: str) -> None:
     try:
         worker = get_worker(session, worker_id, for_update=True)
         if not worker.is_active:

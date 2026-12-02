@@ -16,11 +16,8 @@ import {
 import { collectExceptions, countTasksByStatus, sortNewestFirst } from "./boardLogic";
 import { KpiStrip } from "./KpiStrip";
 import { useLiveBoard } from "./useLiveBoard";
+import { shortId } from "@/lib/shortId";
 
-// The live board panel on the supervisor console. It's a Client Component because polling needs browser
-// state and timers.
-
-// Badge colors per order status.
 const ORDER_BADGE: Record<OrderStatus, string> = {
   new: "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300",
   in_progress: "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300",
@@ -28,7 +25,6 @@ const ORDER_BADGE: Record<OrderStatus, string> = {
   late: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300",
 };
 
-// The order and colors of the task-count boxes.
 const TASK_STATUSES: { status: LiveTaskStatus; label: string; className: string }[] = [
   { status: "open", label: "Open", className: "text-zinc-700 dark:text-zinc-300" },
   { status: "assigned", label: "Assigned", className: "text-blue-700 dark:text-blue-400" },
@@ -47,7 +43,7 @@ const formatTime = (value: string | Date | null) =>
   value === null ? "—" : new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
 
 export function LiveBoard() {
-  const { data, error, loading } = useLiveBoard(2000);
+  const { data, error, loading } = useLiveBoard();
 
   return (
     <Card title="Live board">
@@ -68,7 +64,6 @@ export function LiveBoard() {
   );
 }
 
-// Small header line: green/red dot, last update time, mock-data tag, and refresh errors.
 function StatusLine({ updatedAt, error }: { updatedAt?: Date; error: Error | null }) {
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
@@ -82,8 +77,6 @@ function StatusLine({ updatedAt, error }: { updatedAt?: Date; error: Error | nul
   );
 }
 
-// Red alert listing every task in exception. The grid map (Aalan) handles showing it on the map;
-// this only flags it on the live board.
 function ExceptionBanner({ tasks, metrics }: { tasks: Task[]; metrics: LiveMetrics | null }) {
   const alerts = collectExceptions(tasks, metrics);
   if (alerts.length === 0) return null;
@@ -99,7 +92,7 @@ function ExceptionBanner({ tasks, metrics }: { tasks: Task[]; metrics: LiveMetri
       <ul className="mt-1 space-y-0.5">
         {alerts.map((a) => (
           <li key={a.taskId}>
-            {EXCEPTION_LABEL[a.type]} · Task #{a.taskId} (order #{a.orderId}) at <span className="font-mono">{a.location}</span>
+            {EXCEPTION_LABEL[a.type]} · Task #{shortId(a.taskId)} (order #{shortId(a.orderId)}) at <span className="font-mono">{a.location}</span>
           </li>
         ))}
       </ul>
@@ -107,7 +100,6 @@ function ExceptionBanner({ tasks, metrics }: { tasks: Task[]; metrics: LiveMetri
   );
 }
 
-// How many tasks are in each status right now.
 function TaskSummary({ counts }: { counts: Record<LiveTaskStatus, number> }) {
   return (
     <div>
@@ -124,8 +116,6 @@ function TaskSummary({ counts }: { counts: Record<LiveTaskStatus, number> }) {
   );
 }
 
-// Orders table, newest first. Late orders get a red row and red due time. Each order number links to its
-// detail page.
 function OrdersTable({ orders }: { orders: Order[] }) {
   const sorted = sortNewestFirst(orders);
 
@@ -153,7 +143,7 @@ function OrdersTable({ orders }: { orders: Order[] }) {
                   <tr key={order.id} className={late ? "bg-red-50 dark:bg-red-950/40" : undefined}>
                     <td className="px-3 py-2 font-mono text-zinc-900 dark:text-zinc-100">
                       <Link href={`/orders/${order.id}`} className="underline underline-offset-2">
-                        #{order.id}
+                        #{shortId(order.id)}
                       </Link>
                     </td>
                     <td className="px-3 py-2">

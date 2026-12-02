@@ -1,13 +1,5 @@
 import type { CellType, Warehouse, WarehouseLocation } from "@/types";
-
-// The 10 x 10 demo warehouse the backend seeds (Kanayo's layout, 2026-11-02), so the mock frontend shows the
-// same floor, SKUs and workers the real API will return.
-//
-//   y=0      pick stations at (3,0) and (6,0); the rest is walkway
-//   y=1..4   zone A: storage bins in columns 1,2 / 4,5 / 7,8 (aisles A1, A2, A3)
-//   y=5..8   zone B: same columns (aisles B1, B2, B3)
-//   y=9      open floor where the robots park
-// Columns 0, 3, 6 and 9 are walkways. 6 aisles x 8 bins = 48 bins.
+import { mockId } from "./mockId";
 
 export const DEMO_WIDTH = 10;
 export const DEMO_HEIGHT = 10;
@@ -44,8 +36,6 @@ export const DEMO_SKUS: DemoSku[] = [
   { id: 20, name: "Crocs Classic Clog", totalPairs: 20 },
 ];
 
-// SKU number in each bin, rows y=1..8, columns x = 1, 2, 4, 5, 7, 8. 0 = empty.
-// 30 bins are stocked and 18 are empty so the simulator has room to reroute stock.
 const BIN_MAP: number[][] = [
   [11, 9, 8, 0, 13, 19],
   [12, 0, 0, 1, 2, 0],
@@ -65,7 +55,6 @@ export interface DemoWorker {
   y: number;
 }
 
-// Starting positions. Sam and Jordan start on the pick stations.
 export const DEMO_WORKERS: DemoWorker[] = [
   { id: 1, name: "Alex", kind: "human", x: 0, y: 0 },
   { id: 2, name: "Sam", kind: "human", x: 3, y: 0 },
@@ -79,10 +68,6 @@ export const DEMO_WORKERS: DemoWorker[] = [
   { id: 10, name: "Robo-5", kind: "robot", x: 6, y: 5 },
 ];
 
-/**
- * Bin code like "A1-03": zone (A front, B back), aisle 1..3, then bin 01..08 counted front to back,
- * left column odd and right column even.
- */
 function binCode(x: number, y: number): string {
   const col = STORAGE_COLUMNS.indexOf(x);
   const zone = y <= 4 ? "A" : "B";
@@ -99,10 +84,6 @@ export interface DemoStock {
   pairs: number;
 }
 
-/**
- * Every stocked bin. A SKU's pairs are split evenly across its bins (the first bins get the remainder),
- * which gives the 4/4/4, 3/3/3 and 5/5 splits for SKUs 1-3.
- */
 export const DEMO_STOCK: DemoStock[] = (() => {
   const bins = BIN_MAP.flatMap((row, i) =>
     row.map((skuId, col) => ({ x: STORAGE_COLUMNS[col], y: i + 1, skuId })).filter((b) => b.skuId !== 0),
@@ -128,8 +109,7 @@ export function buildDemoWarehouse(id: number): Warehouse {
       if (isStorage) locations.push({ code: binCode(x, y), x, y });
     }
   }
-  return { id, name: "Main DC (10 × 10 demo)", width: DEMO_WIDTH, height: DEMO_HEIGHT, cell_size_m: 1, cells, locations };
+  return { id: mockId(id), name: "Main DC (10 × 10 demo)", width: DEMO_WIDTH, height: DEMO_HEIGHT, cell_size_m: 1, cells, locations };
 }
 
-/** The one warehouse the backend serves (there is no warehouses table). */
 export const DEMO_WAREHOUSE: Warehouse = buildDemoWarehouse(1);

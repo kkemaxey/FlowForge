@@ -1,8 +1,3 @@
-"""What happens when a worker finishes an assignment.
-
-Each public function commits all of its changes together or rolls all of them back, so the
-database is never left half-updated. Task status changes go through tasks.service.transition().
-"""
 from datetime import datetime
 
 from sqlalchemy import and_, case, func, select, update
@@ -30,13 +25,7 @@ from app.modules.warehouse.models import Inventory, Location, Sku
 from app.modules.workforce.models import Worker, WorkerStatus
 
 
-def pick_task(session: Session, task_id: int, assignment_id: int) -> PickOut:
-    """Complete a pick: remove the stock, close the assignment, and free the worker at the bin.
-
-    Picking an order's last unpicked task also completes the order. Raises 404 for an unknown
-    task or assignment, 422 if the assignment belongs to another task, and 409 if the assignment
-    has ended, the task isn't assigned, or the bin doesn't hold enough stock.
-    """
+def pick_task(session: Session, task_id: str, assignment_id: str) -> PickOut:
     try:
         result = _pick_task(session, task_id, assignment_id)
         session.commit()
@@ -46,17 +35,11 @@ def pick_task(session: Session, task_id: int, assignment_id: int) -> PickOut:
     return result
 
 
-def _lock_order_and_load(session: Session, task_id: int, assignment_id: int) -> tuple[Order, Task, Assignment]:
-    """Lock the task's order, then load the task and its still-active assignment, or raise."""
+def _lock_order_and_load(session: Session, task_id: str, assignment_id: str) -> tuple[Order, Task, Assignment]:
     order_id = session.scalar(select(Task.order_id).where(Task.id == task_id))
     if order_id is None:
         raise ApiError(404, "task_not_found", f"Task {task_id} not found")
 
-    # Lock the order before anything else, so work on one order runs one at a time. Expedite also
-    # locks the order before its tasks, so the two can't deadlock. The rollback ends the snapshot
-    # the read above opened. Without it, the unpicked count in a pick could miss a pick that
-    # committed while this one waited for the lock: two simultaneous last picks would each see the
-    # other's task as unpicked, and the order would never complete.
     session.rollback()
     order = session.scalar(select(Order).where(Order.id == order_id).with_for_update())
 
@@ -71,7 +54,7 @@ def _lock_order_and_load(session: Session, task_id: int, assignment_id: int) -> 
     return order, task, assignment
 
 
-def _close_assignment(session: Session, assignment_id: int, outcome: AssignmentOutcome, now: datetime) -> None:
+def _close_assignment(session: Session, assignment_id: str, outcome: AssignmentOutcome, now: datetime) -> None:
     closed = session.execute(
         update(Assignment)
         .where(Assignment.id == assignment_id, Assignment.ended_at.is_(None))
@@ -82,7 +65,7 @@ def _close_assignment(session: Session, assignment_id: int, outcome: AssignmentO
         raise ApiError(409, "assignment_not_active", f"Assignment {assignment_id} has already ended")
 
 
-def _pick_task(session: Session, task_id: int, assignment_id: int) -> PickOut:
+def _pick_task(session: Session, task_id: str, assignment_id: str) -> PickOut:
     order, task, assignment = _lock_order_and_load(session, task_id, assignment_id)
     now = utcnow()
     order_id, worker_id, qty, location_id = order.id, assignment.worker_id, task.qty, task.location_id
@@ -128,12 +111,7 @@ def _pick_task(session: Session, task_id: int, assignment_id: int) -> PickOut:
     )
 
 
-def _remove_stock(session: Session, task: Task, qty: int, location_id: int) -> None:
-    """Take qty out of the bin and drop the reservation it was held under, or raise a 409.
-
-    Both columns are unsigned, so MySQL errors on a subtraction below zero. A task can reach this
-    point holding no reservation, so the CASE stops at zero.
-    """
+def _remove_stock(session: Session, task: Task, qty: int, location_id: str) -> None:
     removed = session.execute(
         update(Inventory)
         .where(Inventory.sku_id == task.sku_id, Inventory.location_id == location_id, Inventory.qty_on_hand >= qty)
@@ -148,7 +126,6 @@ def _remove_stock(session: Session, task: Task, qty: int, location_id: int) -> N
 
 
 def _complete_order_if_finished(session: Session, order: Order, now: datetime) -> OrderStatus:
-    """Complete the order if every task is picked. The caller holds the order's lock."""
     unpicked = session.scalar(
         select(func.count()).select_from(Task).where(Task.order_id == order.id, Task.status != TaskStatus.picked)
     )
@@ -163,12 +140,7 @@ def _complete_order_if_finished(session: Session, order: Order, now: datetime) -
     return OrderStatus.complete
 
 
-def _free_worker_at_bin(session: Session, worker_id: int, location_id: int) -> bool:
-    """Move the worker to the bin, and make them idle if busy. Returns whether they were freed.
-
-    A worker someone marked down meanwhile stays down. workers.version isn't bumped, because it
-    guards supervisors' edits (PATCH), and those shouldn't conflict with routine work.
-    """
+def _free_worker_at_bin(session: Session, worker_id: str, location_id: str) -> bool:
     location = session.get(Location, location_id)
     session.execute(
         update(Worker)
@@ -179,7 +151,7 @@ def _free_worker_at_bin(session: Session, worker_id: int, location_id: int) -> b
     return _free_worker(session, worker_id)
 
 
-def _free_worker(session: Session, worker_id: int) -> bool:
+def _free_worker(session: Session, worker_id: str) -> bool:
     freed = session.execute(
         update(Worker)
         .where(Worker.id == worker_id, Worker.status == WorkerStatus.busy)
@@ -189,19 +161,7 @@ def _free_worker(session: Session, worker_id: int) -> bool:
     return freed.rowcount == 1
 
 
-def open_exception(session: Session, task_id: int, data: ExceptionCreate) -> ExceptionOut:
-    """Record an exception against an active assignment and recover the task.
-
-    - stockout: the bin's stock is corrected to qty_found and the task moves to the nearest other
-      bin that can cover it.
-    - jam: the task moves the same way, and the bin's stock is left alone.
-    - worker_down: the worker goes down. The bin is fine, so the task reopens in place and keeps
-      its reservation.
-
-    A task with no bin to move to becomes 'exception' and waits for the supervisor, which is the
-    only case that leaves the exception open. Raises 404 for an unknown task or assignment, 422
-    for bad input, and 409 if the assignment has ended or the task isn't assigned.
-    """
+def open_exception(session: Session, task_id: str, data: ExceptionCreate) -> ExceptionOut:
     try:
         result = _open_exception(session, task_id, data)
         session.commit()
@@ -211,7 +171,7 @@ def open_exception(session: Session, task_id: int, data: ExceptionCreate) -> Exc
     return result
 
 
-def _open_exception(session: Session, task_id: int, data: ExceptionCreate) -> ExceptionOut:
+def _open_exception(session: Session, task_id: str, data: ExceptionCreate) -> ExceptionOut:
     order, task, assignment = _lock_order_and_load(session, task_id, data.assignment_id)
     if data.type is ExceptionType.stockout and data.qty_found >= task.qty:
         raise ApiError(422, "invalid_qty_found", f"qty_found must be below the task qty ({task.qty}) for a stockout")
@@ -250,7 +210,7 @@ def _open_exception(session: Session, task_id: int, data: ExceptionCreate) -> Ex
         resolved_at=None if new_status is TaskStatus.exception else now,
     )
     session.add(exception)
-    session.flush()  # assigns exception.id, needed for the events
+    session.flush()
 
     ids = {"run_id": run_id, "order_id": order_id, "task_id": task_id}
     session.add(
@@ -289,14 +249,7 @@ def _open_exception(session: Session, task_id: int, data: ExceptionCreate) -> Ex
     )
 
 
-def _release_and_reroute(session: Session, task: Task, qty_found: int | None) -> int | None:
-    """Release the task's reservation, then reserve it in the nearest bin that can cover it all.
-
-    Returns that bin's id, or None if no other bin can. The SKU's rows stay locked until commit, in
-    the same order intake locks them, so the two can't deadlock or over-reserve. The stock math
-    stays in Python because a stockout can leave a bin with more reserved than on hand, and MySQL
-    errors when a subtraction of unsigned columns goes below zero.
-    """
+def _release_and_reroute(session: Session, task: Task, qty_found: int | None) -> str | None:
     rows = session.execute(
         select(Inventory, Location)
         .join(Location, Location.id == Inventory.location_id)
@@ -325,9 +278,8 @@ def _release_and_reroute(session: Session, task: Task, qty_found: int | None) ->
 
 
 def _update_worker_after_exception(
-    session: Session, worker_id: int, exception_type: ExceptionType
+    session: Session, worker_id: str, exception_type: ExceptionType
 ) -> tuple[WorkerStatus, WorkerStatus] | None:
-    """Free the worker, or mark them down. Returns (from, to) if their status changed."""
     if exception_type is not ExceptionType.worker_down:
         return (WorkerStatus.busy, WorkerStatus.idle) if _free_worker(session, worker_id) else None
 
@@ -344,7 +296,6 @@ def _update_worker_after_exception(
 
 
 def list_exceptions(session: Session, only_open: bool | None, limit: int) -> ExceptionListOut:
-    """Exceptions newest first. only_open: True for unresolved, False for resolved, None for all."""
     query = select(TaskException, Task.order_id, Task.status).join(Task, Task.id == TaskException.task_id)
     if only_open is True:
         query = query.where(TaskException.resolved_at.is_(None))
@@ -371,14 +322,12 @@ def list_exceptions(session: Session, only_open: bool | None, limit: int) -> Exc
 
 
 def active_assignments(session: Session) -> ActiveAssignmentListOut:
-    """Every assignment in progress, with its worker, bin and stock, in one query."""
     rows = session.execute(
         select(Assignment, Task, Worker, Location, Sku.code, func.coalesce(Inventory.qty_on_hand, 0))
         .join(Task, Task.id == Assignment.task_id)
         .join(Worker, Worker.id == Assignment.worker_id)
         .join(Location, Location.id == Task.location_id)
         .join(Sku, Sku.id == Task.sku_id)
-        # An outer join, so a bin with no inventory row still shows up, holding 0.
         .outerjoin(Inventory, and_(Inventory.sku_id == Task.sku_id, Inventory.location_id == Task.location_id))
         .where(Assignment.ended_at.is_(None))
         .order_by(Assignment.id)
@@ -405,8 +354,7 @@ def active_assignments(session: Session) -> ActiveAssignmentListOut:
     return ActiveAssignmentListOut(items=items, count=len(items))
 
 
-def recover_worker(session: Session, worker_id: int) -> WorkerRecoveredOut:
-    """Bring a down worker back to idle. Raises 404 if unknown, 409 if they aren't down."""
+def recover_worker(session: Session, worker_id: str) -> WorkerRecoveredOut:
     try:
         recovered = session.execute(
             update(Worker)

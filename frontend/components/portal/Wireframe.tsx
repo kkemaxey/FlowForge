@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 
-// Building blocks for the low-fidelity wireframe pages: a page header, a collapsible notes panel listing
-// each page's rules and who can do what, and dashed boxes standing in for components not built yet.
+import { USE_MOCKS } from "@/lib/config";
 
 export interface PageNotes {
   rules: string[];
@@ -19,6 +18,7 @@ export function PageHeader({ title, subtitle }: { title: string; subtitle?: stri
 }
 
 export function Annotation({ notes }: { notes: PageNotes }) {
+  if (!USE_MOCKS) return null;
   return (
     <details className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm dark:border-amber-900 dark:bg-amber-950/40">
       <summary className="cursor-pointer font-medium text-amber-900 dark:text-amber-200">
@@ -56,7 +56,6 @@ export function PlaceholderBox({ label, children, className = "" }: { label: str
   );
 }
 
-/** A whole page that is only a wireframe so far: header, one dashed box per key element, and notes. */
 export function PlaceholderPage({
   title,
   subtitle,
