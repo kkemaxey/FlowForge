@@ -19,5 +19,11 @@ class UserOut(BaseModel):
     @computed_field
     @property
     def is_supervisor(self) -> bool:
-        """Convenience flag the frontend uses to gate supervisor-only UI."""
-        return self.role == UserRole.supervisor
+        """Supervisor-level access (supervisor or admin) — gates supervisor UI."""
+        return self.role in (UserRole.supervisor, UserRole.admin)
+
+    @computed_field
+    @property
+    def is_admin(self) -> bool:
+        """Admin only — gates admin-only UI (user/warehouse management)."""
+        return self.role == UserRole.admin

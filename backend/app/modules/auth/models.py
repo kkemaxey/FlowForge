@@ -12,6 +12,7 @@ from app.core.database import Base, Timestamp3, utcnow
 
 class UserRole(str, enum.Enum):
     supervisor = "supervisor"
+    admin = "admin"
 
 
 class User(Base):
