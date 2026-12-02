@@ -5,6 +5,26 @@ All notable changes to FlowForge are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.0] - 2026-12-01
+
+Real sign-in, from Aalan's login page (PR #13) and Brock's session call (PR #11).
+
+### Added
+
+- Responsive login page with client-side email and password validation, and
+  the FlowForge logo.
+- `AuthProvider` and `useAuth` (`lib/auth.tsx`): Firebase email/password
+  sign-in, then `POST /auth/session` to provision the user row; on reload,
+  `GET /auth/me` restores the user. Roles are `supervisor | admin`, with admin
+  allowed everything a supervisor is.
+- Route helpers in `lib/auth-guards.ts` (`useRequireAuth`, `useRequireRole`,
+  `useIsAdmin`). They do nothing when Firebase isn't configured.
+- `Button`, `TextField` and `Alert` UI components.
+
+### Changed
+
+- `frontend/package.json` version now matches this changelog.
+
 ## [0.15.0] - 2026-11-03
 
 Live board fixes and rewritten docs, by Kanayo.
