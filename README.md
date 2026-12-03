@@ -224,6 +224,7 @@ for three seeds, and what they mean, are in [ASSIGNER.md](ASSIGNER.md).
 cd backend && pip install -r requirements.txt && pytest -q   # in-memory SQLite, no Docker needed
 pytest tests/unit -q                                         # business logic only, no HTTP (fast)
 docker compose exec backend pytest -q                        # same tests on the MySQL test database
+docker compose exec -e TEST_DATABASE_URL= backend pytest -q  # same tests on SQLite, inside Docker
 cd frontend && npm run lint && npm test && npm run build   # npm test: Vitest component tests
 ```
 
@@ -232,10 +233,15 @@ Backend tests are split by layer. `tests/unit/` calls the business code directly
 allowlist, ids). `tests/integration/` goes through the HTTP API.
 
 Backend tests use an in-memory SQLite database unless `TEST_DATABASE_URL` is set; inside
-Docker it points at a separate MySQL test database, never the dev one. Two race tests
-need MySQL row locking and are skipped on SQLite. CI runs the backend tests on both
-databases, the frontend lint and build, and a Docker build on every pull request and
-on pushes to `main`.
+Docker it points at a separate MySQL test database, never the dev one. Some skips are
+expected on either database, so no single run is skip-free:
+
+- On SQLite, two race tests (10 cases) skip because they need MySQL row locking.
+- On MySQL, the four `test_compare.py` tests skip because the compare tool only runs on
+  its own in-memory SQLite database.
+
+Run both to cover every test. CI runs the backend tests on both databases, the frontend
+lint and build, and a Docker build on every pull request and on pushes to `main`.
 
 ## Repository layout
 

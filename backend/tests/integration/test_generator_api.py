@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
+from app.core.config import settings
 from app.core.database import SessionLocal
 from app.main import app
 from app.modules.orders.models import Order
@@ -61,7 +62,7 @@ def test_start_creates_a_sim_run_and_stop_ends_it(live_client, db, shoes):
     assert (started["order_rate"], started["seed"]) == (30, 480)
     assert started["started_at"].endswith("Z")
     run = SessionLocal().get(SimRun, started["run_id"])
-    assert (run.algorithm, run.seed, run.order_rate, run.ended_at) == ("greedy_v1", 480, 30, None)
+    assert (run.algorithm, run.seed, run.order_rate, run.ended_at) == (settings.assigner_algorithm, 480, 30, None)
 
     stopped = live_client.post(f"{URL}/stop").json()
 
