@@ -55,8 +55,9 @@ thing that changes between runs is the planner. Two loads: **30 orders/min** (bu
 5. **Throughput doesn't separate them** (±1%). The floor keeps up with the incoming
    orders, so tasks/hr equals demand. The gain shows up as speed, not volume.
 
-**Recommendation:** run the background loop on `greedy_path`, or `hungarian_path` for
-busy demos (`ASSIGNER_ALGORITHM` in `backend/.env`).
+**Recommendation:** run the background loop on `hungarian_path` for the demo and any
+busy floor; `greedy_path` is a near-equal, simpler fallback at moderate load
+(`ASSIGNER_ALGORITHM` in `backend/.env`).
 
 ## Per seed
 

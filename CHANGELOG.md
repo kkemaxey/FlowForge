@@ -28,7 +28,8 @@ simulator's login (see `.env.example`). `frontend/.env.local` needs the
 - Vitest component tests (`npm test`), run in CI.
 - `GitVersion.yaml` and `scripts/check_versions.py`; CI fails if
   `GitVersion.yaml`, `frontend/package.json` and this file disagree.
-- The design doc (`FlowForge_Design_Doc.pdf`).
+- The design doc (`FlowForge_Design_Doc.pdf`), now v2.1: synced to the code, with
+  Appendix A for the assigner results.
 - Walking distance round the racks: the floor as a grid with storage bins
   reachable only from their pick face, and an all-pairs BFS distance table
   cached per layout (`warehouse/grid.py`). `WAREHOUSE_WIDTH` and
