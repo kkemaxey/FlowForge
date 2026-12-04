@@ -1,15 +1,8 @@
-"""The scheduler: pair open tasks with idle workers. Also the supervisor's reassign override.
-
-A pass has two steps:
-  1. Plan, in memory: the algorithm pairs a snapshot of idle workers with a snapshot of open tasks.
-  2. Write each pairing in its own transaction: task open -> assigned (compare-and-set via
-     transition()), worker idle -> busy (compare-and-set), a new assignments row, and a
-     task_assigned event. If anything changed since the snapshot (the simulator, a supervisor, or
-     another pass got there first), that pairing rolls back and counts as a conflict; the task is
-     still open and the next pass retries it.
-"""
 from collections.abc import Callable
 from dataclasses import dataclass
+
+import numpy as np
+from scipy.optimize import linear_sum_assignment
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
@@ -31,25 +24,27 @@ from app.modules.orders.models import Order
 from app.modules.simulation.models import SimRun, TaskException
 from app.modules.tasks.models import Task, TaskStatus
 from app.modules.tasks.service import TaskConflict, transition
+from app.modules.warehouse.grid import DistanceTable, distance_table
+from app.modules.warehouse.layout import load_grid
 from app.modules.warehouse.models import Location
 from app.modules.workforce.models import Worker, WorkerStatus
 
 
 @dataclass(frozen=True)
 class WorkerSnapshot:
-    id: int
+    id: str
     x: int
     y: int
 
 
 @dataclass(frozen=True)
 class TaskSnapshot:
-    id: int
+    id: str
     version: int
     x: int
     y: int
-    order_id: int
-    run_id: int | None
+    order_id: str
+    run_id: str | None
 
 
 @dataclass(frozen=True)
@@ -59,18 +54,19 @@ class Pairing:
     score: float
 
 
+Score = Callable[[WorkerSnapshot, TaskSnapshot], float]
+Planner = Callable[[list[WorkerSnapshot], list[TaskSnapshot], DistanceTable], list[Pairing]]
+
+
 def manhattan(worker: WorkerSnapshot, task: TaskSnapshot) -> float:
     return float(abs(worker.x - task.x) + abs(worker.y - task.y))
 
 
-def greedy(
-    workers: list[WorkerSnapshot], tasks: list[TaskSnapshot], score: Callable[[WorkerSnapshot, TaskSnapshot], float]
-) -> list[Pairing]:
-    """Each worker in turn takes the remaining task with the lowest score.
+def walking(table: DistanceTable) -> Score:
+    return lambda worker, task: float(table.distance((worker.x, worker.y), (task.x, task.y)))
 
-    Ties go to the task that comes first in `tasks` (oldest). Priority is deliberately not used:
-    in greedy_v1, expedite only reorders the queue, not who gets assigned.
-    """
+
+def greedy(workers: list[WorkerSnapshot], tasks: list[TaskSnapshot], score: Score) -> list[Pairing]:
     remaining = list(tasks)
     pairings = []
     for worker in workers:
@@ -82,27 +78,39 @@ def greedy(
     return pairings
 
 
-# Algorithm name -> planner. To try a different score (e.g. distance minus priority and age
-# weights), add an entry here; the write step and the API stay the same.
-ALGORITHMS: dict[str, Callable[[list[WorkerSnapshot], list[TaskSnapshot]], list[Pairing]]] = {
-    "greedy_v1": lambda workers, tasks: greedy(workers, tasks, manhattan),
+def hungarian(workers: list[WorkerSnapshot], tasks: list[TaskSnapshot], score: Score) -> list[Pairing]:
+    if not workers or not tasks:
+        return []
+    cost = np.array([[score(worker, task) for task in tasks] for worker in workers], dtype=float)
+    nudge = np.arange(len(tasks)) * (0.5 / (len(tasks) * len(workers)))
+    rows, cols = linear_sum_assignment(cost + nudge)
+    return [Pairing(workers[r], tasks[c], float(cost[r, c])) for r, c in zip(rows, cols)]
+
+
+ALGORITHMS: dict[str, Planner] = {
+    "greedy_v1": lambda workers, tasks, _: greedy(workers, tasks, manhattan),
+    "greedy_path": lambda workers, tasks, table: greedy(workers, tasks, walking(table)),
+    "hungarian_manhattan": lambda workers, tasks, _: hungarian(workers, tasks, manhattan),
+    "hungarian_path": lambda workers, tasks, table: hungarian(workers, tasks, walking(table)),
 }
 
 
-def run_pass(session: Session, algorithm: str = "greedy_v1", run_id: int | None = None) -> RunResult:
-    """Run one assigner pass. Commits each pairing separately."""
+def run_pass(session: Session, algorithm: str = "greedy_v1", run_id: str | None = None) -> RunResult:
     planner = ALGORITHMS.get(algorithm)
     if planner is None:
         raise ApiError(422, "unknown_algorithm", f"Unknown algorithm {algorithm!r}; known: {', '.join(ALGORITHMS)}")
     if run_id is not None and session.get(SimRun, run_id) is None:
-        raise ApiError(422, "unknown_run", f"run_id {run_id} does not exist")
+        raise ApiError(404, "unknown_run", f"run_id {run_id} does not exist")
 
     workers = _idle_workers(session)
     tasks = _open_tasks(session) if workers else []
-    session.rollback()  # end the read transaction; each pairing gets a fresh one
+    table = distance_table(load_grid(session)) if workers and tasks else None
+    session.rollback()
 
+    if table is None:
+        return RunResult(algorithm=algorithm, assignments=[], conflicts=0)
     made, conflicts = [], 0
-    for pairing in planner(workers, tasks):
+    for pairing in planner(workers, tasks, table):
         assignment = _write_pairing(session, pairing, algorithm, run_id)
         if assignment is None:
             conflicts += 1
@@ -131,8 +139,7 @@ def _open_tasks(session: Session) -> list[TaskSnapshot]:
     return [TaskSnapshot(*row) for row in rows]
 
 
-def _write_pairing(session: Session, pairing: Pairing, algorithm: str, run_id: int | None) -> AssignmentOut | None:
-    """Commit one pairing atomically. Returns None (rolled back) if the task or worker moved on."""
+def _write_pairing(session: Session, pairing: Pairing, algorithm: str, run_id: str | None) -> AssignmentOut | None:
     worker, snapshot = pairing.worker, pairing.task
     try:
         task = session.get(Task, snapshot.id)
@@ -157,7 +164,7 @@ def _write_pairing(session: Session, pairing: Pairing, algorithm: str, run_id: i
             score=pairing.score,
         )
         session.add(assignment)
-        session.flush()  # the one-open-assignment unique keys reject a race here
+        session.flush()
         session.add(
             Event(
                 event_type="task_assigned",
@@ -187,15 +194,7 @@ def _write_pairing(session: Session, pairing: Pairing, algorithm: str, run_id: i
     )
 
 
-def reassign(session: Session, task_id: int, request: ReassignRequest) -> ReassignResult:
-    """Supervisor override: give a task to a specific idle worker, in one transaction.
-
-    If the task has an open assignment, it is closed with outcome 'reassigned' and its worker is
-    freed. If it has none (open, or stuck in exception), the task is assigned directly, and a stuck
-    task's open exception is marked resolved. Raises
-    404 if the task or worker doesn't exist, 409 if the expected_version is stale, the task is
-    picked, the target worker isn't idle and active, or a concurrent write wins the unique keys.
-    """
+def reassign(session: Session, task_id: str, request: ReassignRequest) -> ReassignResult:
     try:
         result = _reassign(session, task_id, request)
         session.commit()
@@ -208,20 +207,16 @@ def reassign(session: Session, task_id: int, request: ReassignRequest) -> Reassi
     return result
 
 
-def _reassign(session: Session, task_id: int, request: ReassignRequest) -> ReassignResult:
+def _reassign(session: Session, task_id: str, request: ReassignRequest) -> ReassignResult:
     task = session.get(Task, task_id)
     if task is None:
         raise ApiError(404, "task_not_found", f"Task {task_id} not found")
     if session.get(Worker, request.worker_id) is None:
         raise ApiError(404, "worker_not_found", f"Worker {request.worker_id} not found")
 
-    # Compare-and-set on the version the supervisor saw. picked -> assigned is not an allowed
-    # move, so a finished task is rejected here with invalid_transition.
     was_stuck = task.status is TaskStatus.exception
     transition(session, task, task.status, TaskStatus.assigned, expected_version=request.expected_version)
 
-    # Claim the target before freeing anyone, so "reassign to the worker who already has it" is
-    # rejected (that worker is busy) instead of closing and reopening the same pairing.
     claimed = session.execute(
         update(Worker)
         .where(Worker.id == request.worker_id, Worker.status == WorkerStatus.idle, Worker.is_active.is_(True))
@@ -238,14 +233,13 @@ def _reassign(session: Session, task_id: int, request: ReassignRequest) -> Reass
     if previous is not None:
         previous.ended_at = now
         previous.outcome = AssignmentOutcome.reassigned
-        # Free the old worker only if it is still busy with this task (a worker marked down stays down).
         session.execute(
             update(Worker)
             .where(Worker.id == previous.worker_id, Worker.status == WorkerStatus.busy)
             .values(status=WorkerStatus.idle)
             .execution_options(synchronize_session=False)
         )
-        session.flush()  # close it before opening the new one (one open assignment per task)
+        session.flush()
 
     assignment = Assignment(
         task_id=task.id, worker_id=request.worker_id, source=AssignmentSource.supervisor, assigned_at=now

@@ -1,11 +1,11 @@
-"""Response shapes for warehouse data, shared by modules that show where a task is."""
 from pydantic import BaseModel
 
+from app.core.schemas import Id
 from app.modules.warehouse.models import Location, LocationKind
 
 
 class LocationOut(BaseModel):
-    location_id: int
+    location_id: Id
     x: int
     y: int
     kind: LocationKind
@@ -26,4 +26,4 @@ class LocationOut(BaseModel):
 
 class LocationListOut(BaseModel):
     items: list[LocationOut]
-    count: int  # number of items in this response
+    count: int

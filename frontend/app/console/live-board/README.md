@@ -1,26 +1,28 @@
 # Live board
 
-Shows order and task status, throughput, WIP, on-time % and active exceptions on `/console`, polling every
-2 seconds. Also renders the throughput chart on `/metrics`.
+Shows order and task status, throughput, WIP, on-time % and active exceptions on `/console`. Also renders
+the throughput chart and KPIs on `/metrics`. It doesn't poll on its own: the portal's one shared poll
+(`app/console/ConsoleData.tsx`) fetches everything every 5 seconds, pauses while the tab is hidden, and every
+panel reads from it.
 
 | File | Job |
 |---|---|
 | `LiveBoard.tsx` | The board UI |
 | `KpiStrip.tsx` | Throughput, WIP and on-time % tiles |
 | `ThroughputChart.tsx` | Units per minute over the last 30 minutes (metrics page) |
-| `useLiveBoard.ts` | Polls orders, tasks and metrics; metrics are optional |
+| `useLiveBoard.ts` | The board's view of the shared poll: orders, tasks and metrics (metrics are optional) |
 | `boardLogic.ts` | Calculations behind the UI: task counts, WIP, exceptions, on-time %, sorting, throughput summary |
 | `data.ts` | The board's types, the getters, and the mapping from the backend's shapes onto those types |
 | `mockData.ts` | In-browser simulator used while `NEXT_PUBLIC_USE_MOCKS=true` |
 
 ## Mock vs. real API
 
-`NEXT_PUBLIC_USE_MOCKS` in `frontend/.env.local` picks the data source. It defaults to `"true"`. Set it to
-`"false"` (and `NEXT_PUBLIC_API_URL=http://localhost:8080`) to call the backend. Next.js inlines these at build
+`NEXT_PUBLIC_USE_MOCKS` in `frontend/.env.local` picks the data source. It defaults to `"false"`, the real
+backend at `NEXT_PUBLIC_API_URL`, which needs a signed-in user. Set it to `"true"` for in-browser mock data. Next.js inlines these at build
 time, so restart `npm run dev` after changing them. A Firebase token is attached only when the
 `NEXT_PUBLIC_FIREBASE_*` values are set.
 
-## What the board calls
+## What the shared poll calls for the board
 
 | Request | Used for |
 |---|---|

@@ -1,7 +1,7 @@
-"""Request and response bodies for the simulation endpoints."""
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.core.schemas import UtcDatetime
+from app.core import examples as ex
+from app.core.schemas import Id, UtcDatetime
 from app.modules.orders.models import OrderStatus
 from app.modules.simulation.models import ExceptionType
 from app.modules.tasks.models import TaskStatus
@@ -9,34 +9,50 @@ from app.modules.workforce.models import WorkerStatus
 
 
 class PickCreate(BaseModel):
-    """Body of POST /api/v1/tasks/{task_id}/pick."""
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={"examples": [{"assignment_id": ex.ASSIGNMENT_ID}]},
+    )
 
-    model_config = ConfigDict(extra="forbid")
-
-    # The active assignment that just finished the pick.
-    assignment_id: int = Field(gt=0)
+    assignment_id: Id
 
 
 class PickOut(BaseModel):
-    task_id: int
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "task_id": ex.TASK_ID,
+                    "status": "picked",
+                    "version": 3,
+                    "assignment_id": ex.ASSIGNMENT_ID,
+                    "worker_id": ex.WORKER_ID,
+                    "order_id": ex.ORDER_ID,
+                    "order_status": "open",
+                    "picked_at": "2026-12-01T19:03:40.000Z",
+                }
+            ]
+        }
+    )
+
+    task_id: Id
     status: TaskStatus
     version: int
-    assignment_id: int
-    worker_id: int
-    order_id: int
+    assignment_id: Id
+    worker_id: Id
+    order_id: Id
     order_status: OrderStatus
     picked_at: UtcDatetime
 
 
 class ExceptionCreate(BaseModel):
-    """Body of POST /api/v1/tasks/{task_id}/exceptions."""
-
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={"examples": [{"type": "stockout", "assignment_id": ex.ASSIGNMENT_ID, "qty_found": 1}]},
+    )
 
     type: ExceptionType
-    # The active assignment being interrupted.
-    assignment_id: int = Field(gt=0)
-    # Units actually in the bin. Required for a stockout, where it corrects the bin's stock.
+    assignment_id: Id
     qty_found: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
@@ -47,25 +63,38 @@ class ExceptionCreate(BaseModel):
 
 
 class ExceptionOut(BaseModel):
-    exception_id: int
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "exception_id": ex.EXCEPTION_ID,
+                    "type": "stockout",
+                    "task_id": ex.TASK_ID,
+                    "opened_at": "2026-12-01T19:04:02.000Z",
+                    "task_status": "open",
+                    "rerouted_to_location_id": ex.LOCATION_ID_2,
+                }
+            ]
+        }
+    )
+
+    exception_id: Id
     type: ExceptionType
-    task_id: int
+    task_id: Id
     opened_at: UtcDatetime
-    # open: rerouted or reopened, back in the queue. exception: waiting for the supervisor.
     task_status: TaskStatus
-    rerouted_to_location_id: int | None
+    rerouted_to_location_id: Id | None
 
 
 class ExceptionListItem(BaseModel):
-    exception_id: int
+    exception_id: Id
     type: ExceptionType
-    task_id: int
-    order_id: int
-    assignment_id: int | None
+    task_id: Id
+    order_id: Id
+    assignment_id: Id | None
     qty_found: int | None
-    from_location_id: int
-    rerouted_to_location_id: int | None
-    # The task's status now, which may have moved on since the exception.
+    from_location_id: Id
+    rerouted_to_location_id: Id | None
     task_status: TaskStatus
     opened_at: UtcDatetime
     resolved_at: UtcDatetime | None
@@ -73,36 +102,31 @@ class ExceptionListItem(BaseModel):
 
 class ExceptionListOut(BaseModel):
     items: list[ExceptionListItem]
-    count: int  # number of items in this response
+    count: int
 
 
 class WorkerRecoveredOut(BaseModel):
-    worker_id: int
+    worker_id: Id
     status: WorkerStatus
 
 
 class ActiveAssignmentOut(BaseModel):
-    """Everything the simulator needs to time and finish one pick."""
-
-    assignment_id: int
-    task_id: int
-    order_id: int
-    worker_id: int
-    # Where the worker is standing now, and how fast they move (grid cells per second).
+    assignment_id: Id
+    task_id: Id
+    order_id: Id
+    worker_id: Id
     worker_x: int
     worker_y: int
     worker_speed: float
-    # The bin they're walking to.
-    location_id: int
+    location_id: Id
     location_x: int
     location_y: int
     sku_code: str
     qty: int
-    # How many units the bin really holds. If less than qty, the simulator raises a stockout.
     bin_on_hand: int
     assigned_at: UtcDatetime
 
 
 class ActiveAssignmentListOut(BaseModel):
     items: list[ActiveAssignmentOut]
-    count: int  # number of items in this response
+    count: int

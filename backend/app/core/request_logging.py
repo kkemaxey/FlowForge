@@ -1,9 +1,3 @@
-"""One log line when each request arrives and one when it finishes, tied together by a request id.
-
-The id comes from the caller's X-Request-ID header when present, otherwise it is generated, and it
-is echoed back on the response so a frontend error can be matched to the server log. Bodies and
-query strings are never logged.
-"""
 import logging
 import time
 import uuid

@@ -1,13 +1,10 @@
-"""App users. Firebase proves identity; this table maps a Firebase UID to an app role.
-Base version per the database design; extend here.
-"""
 import enum
 from datetime import datetime
 
-from sqlalchemy import Enum, Integer, String
+from sqlalchemy import Enum, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.database import Base, Timestamp3, utcnow
+from app.core.database import Base, IdType, new_id, Timestamp3, utcnow
 
 
 class UserRole(str, enum.Enum):
@@ -18,7 +15,7 @@ class UserRole(str, enum.Enum):
 class User(Base):
     __tablename__ = "users"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[str] = mapped_column(IdType, primary_key=True, default=new_id)
     firebase_uid: Mapped[str] = mapped_column(String(128), unique=True)
     email: Mapped[str | None] = mapped_column(String(255))
     role: Mapped[UserRole] = mapped_column(

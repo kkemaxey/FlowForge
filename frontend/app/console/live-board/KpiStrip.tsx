@@ -1,10 +1,6 @@
 import type { LiveMetrics, Order, Task } from "./data";
 import { onTimeRate, workInProgress } from "./boardLogic";
 
-// The three headline numbers across the top of the console: throughput, WIP and on-time %.
-// Pure display: throughput comes from the metrics endpoint (a dash while it's missing); WIP and on-time are
-// worked out from orders and tasks in boardLogic.ts.
-
 export function KpiStrip({ metrics, orders, tasks }: { metrics: LiveMetrics | null; orders: Order[]; tasks: Task[] }) {
   const onTime = onTimeRate(orders);
   const wip = workInProgress(orders, tasks);
@@ -35,7 +31,6 @@ export function KpiStrip({ metrics, orders, tasks }: { metrics: LiveMetrics | nu
   );
 }
 
-// A single metric box, with a colored left edge so the three read apart at a glance.
 function Tile({
   label,
   value,

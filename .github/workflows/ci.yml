@@ -6,6 +6,13 @@ on:
     branches: [main]
 
 jobs:
+  versions:
+    # GitVersion.yaml, frontend/package.json and CHANGELOG.md must name the same version.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/check_versions.py
+
   backend:
     runs-on: ubuntu-latest
     defaults:
@@ -13,7 +20,7 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v4
-      # The database tests need MySQL; without TEST_DATABASE_URL they are skipped (conftest.py).
+      # Tests run twice: on in-memory SQLite (the default) and on MySQL via TEST_DATABASE_URL.
       # Same server flags as docker-compose.yml: --skip-log-bin lets the app user create the
       # events triggers in migration 0002. The password is random per run, never stored.
       - name: Start MySQL
@@ -34,6 +41,8 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - run: pip install -r requirements.txt
+      - name: Tests (SQLite)
+        run: TEST_DATABASE_URL= pytest
       - name: Wait for MySQL
         # Logging in as the app user over TCP only works once first-time setup has finished.
         run: |
@@ -43,7 +52,8 @@ jobs:
           done
           docker logs mysql | tail -20
           exit 1
-      - run: pytest
+      - name: Tests (MySQL)
+        run: pytest
 
   docker:
     # backend/Dockerfile must keep building; the image is what Cloud Run deploys.
@@ -66,4 +76,5 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - run: npm test
       - run: npm run build

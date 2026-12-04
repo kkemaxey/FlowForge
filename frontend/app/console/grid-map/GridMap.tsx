@@ -3,6 +3,7 @@ import { Card } from "@/components/ui/Card";
 import type { Worker, WorkerStatus } from "@/types";
 
 import type { GridLocation, GridTask, LocationKind } from "../types";
+import { shortId } from "@/lib/shortId";
 
 const KIND_SYMBOL: Record<LocationKind, string> = { storage: "S", pick_station: "P", dock: "D", charger: "C" };
 
@@ -39,14 +40,11 @@ export interface GridMapProps {
   locations: GridLocation[];
   workers: Worker[];
   tasks: GridTask[];
-  // The walkways have no location row, so the data alone can't show the outer rows and columns once
-  // workers leave them. These keep the grid from shrinking as workers move.
   minWidth?: number;
   minHeight?: number;
 }
 
 export function GridMap({ locations, workers, tasks, minWidth = 0, minHeight = 0 }: GridMapProps) {
-  // Size comes from the data: the largest coordinate plus 1.
   const all = [...locations, ...workers, ...tasks.map((t) => t.location)];
   const width = all.reduce((m, p) => Math.max(m, p.x + 1), locations.length > 0 ? minWidth : 0);
   const height = all.reduce((m, p) => Math.max(m, p.y + 1), locations.length > 0 ? minHeight : 0);
@@ -93,11 +91,10 @@ export function GridMap({ locations, workers, tasks, minWidth = 0, minHeight = 0
                     ...cellWorkers.map((w) => `${w.kind} ${w.name} ${w.status}`),
                     ...cellTasks.map((t) => {
                       const assignee = t.current_assignment;
-                      const name = assignee && (workerById.get(assignee.worker_id)?.name ?? `#${assignee.worker_id}`);
-                      return `task ${t.task_id} ${t.status}${name ? ` → ${name}` : ""}`;
+                      const name = assignee && (workerById.get(assignee.worker_id)?.name ?? `#${shortId(assignee.worker_id)}`);
+                      return `task ${shortId(t.task_id)} ${t.status}${name ? ` → ${name}` : ""}`;
                     }),
                   ].join(", ");
-                  // One chip per bin, so it fits the cell: an exception if there is one, plus a count.
                   const chipTask = cellTasks.find((t) => t.status === "exception") ?? cellTasks[0];
                   return (
                     <td
@@ -124,7 +121,6 @@ export function GridMap({ locations, workers, tasks, minWidth = 0, minHeight = 0
                           }`}
                         >
                           {chipTask.status === "exception" ? "!" : "T"}
-                          {chipTask.task_id}
                           {cellTasks.length > 1 && ` +${cellTasks.length - 1}`}
                         </span>
                       )}

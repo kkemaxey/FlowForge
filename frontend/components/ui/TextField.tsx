@@ -8,10 +8,6 @@ interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
   icon?: ReactNode;
 }
 
-/**
- * Reusable text input component with error state and label.
- * Mobile-first: responsive padding and text sizing.
- */
 export function TextField({
   label,
   error,

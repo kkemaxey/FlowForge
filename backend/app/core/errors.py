@@ -1,8 +1,3 @@
-"""API errors in the shape every endpoint returns: {"detail": "<message>", "code": "<machine_code>"}.
-
-409 always means a state conflict (stale version, task already moved on, or a unique key
-rejecting a race). Raise ApiError from services; the handlers below format the response.
-"""
 import logging
 
 from fastapi import FastAPI, Request
@@ -13,8 +8,6 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 logger = logging.getLogger("uvicorn.error")
 
-# Codes for errors raised by FastAPI/Starlette itself (unknown route, wrong method) or by an
-# HTTPException elsewhere (e.g. auth's 401). Anything unlisted gets "http_error".
 HTTP_ERROR_CODES = {
     401: "unauthorized",
     403: "forbidden",
@@ -38,7 +31,6 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
-        # Same shape as other errors; the field-level list stays under "errors" for debugging.
         errors = exc.errors()
         first = errors[0] if errors else {}
         where = ".".join(str(part) for part in first.get("loc", ()) if part != "body")
@@ -48,17 +40,15 @@ def register_error_handlers(app: FastAPI) -> None:
             content={"detail": detail, "code": "validation_error", "errors": jsonable_encoder(errors)},
         )
 
-    @app.exception_handler(StarletteHTTPException)
-    async def http_error_handler(_: Request, exc: StarletteHTTPException) -> JSONResponse:
-        # Keep headers such as Allow (405) and WWW-Authenticate (401).
-        return JSONResponse(
-            status_code=exc.status_code,
-            content={"detail": str(exc.detail), "code": HTTP_ERROR_CODES.get(exc.status_code, "http_error")},
-            headers=getattr(exc, "headers", None),
-        )
-
-    @app.exception_handler(Exception)
-    async def unexpected_error_handler(request: Request, exc: Exception) -> JSONResponse:
-        # Never leak internals to the client; the full traceback goes to the server log.
+    async def fallback_handler(request: Request, exc: Exception) -> JSONResponse:
+        if isinstance(exc, StarletteHTTPException):
+            return JSONResponse(
+                status_code=exc.status_code,
+                content={"detail": str(exc.detail), "code": HTTP_ERROR_CODES.get(exc.status_code, "http_error")},
+                headers=getattr(exc, "headers", None),
+            )
         logger.error("Unhandled error on %s %s", request.method, request.url.path, exc_info=exc)
         return JSONResponse(status_code=500, content={"detail": "Internal server error", "code": "internal_error"})
+
+    app.add_exception_handler(StarletteHTTPException, fallback_handler)
+    app.add_exception_handler(Exception, fallback_handler)

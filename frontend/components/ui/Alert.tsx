@@ -24,11 +24,6 @@ const titleClasses: Record<AlertVariant, string> = {
   info: "text-blue-900 dark:text-blue-100",
 };
 
-/**
- * Alert/notification component for displaying messages to users.
- * Variants: error, warning, success, info.
- * Dismissible with optional onDismiss callback.
- */
 export function Alert({ variant = "info", title, children, onDismiss, className = "" }: AlertProps) {
   return (
     <div

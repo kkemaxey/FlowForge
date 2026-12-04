@@ -1,18 +1,3 @@
-"""Order generator: streams random shoe orders into intake at a configurable rate.
-
-Runs as a background task inside the backend, started and stopped through the API. Each start
-creates a new sim_runs row, and every order it sends is tagged with that run_id so runs can be
-measured separately.
-
-Orders pick from all shoes, like real customers. Intake decides: an order it can't cover is
-rejected with insufficient_stock (nothing written) and counted. A shoe with 0 unreserved pairs
-left goes on the out_of_stock list; a shoe with a few pairs left still sells smaller orders.
-Listed shoes are re-checked every RESTOCK_CHECK_SECONDS and drop off once they have stock again,
-so a restock is picked up without restarting the generator.
-
-The same seed gives the same order stream (same gaps, shoes, and quantities), since what gets
-generated doesn't depend on stock. Only accepted vs rejected depends on the stock at the time.
-"""
 import asyncio
 import logging
 import random
@@ -20,7 +5,7 @@ import threading
 from datetime import datetime, timedelta
 from time import monotonic
 
-from sqlalchemy import Integer, cast, func, select
+from sqlalchemy import Integer, case, cast, func, select
 
 from app.core.database import SessionLocal, utcnow
 from app.core.errors import ApiError
@@ -40,15 +25,12 @@ RESTOCK_CHECK_SECONDS = 5.0
 
 
 class OrderStream:
-    """Seeded source of order timing and contents. Deterministic for a given seed."""
-
     def __init__(self, seed: int, order_rate: float, sku_codes: list[str]) -> None:
         self._rng = random.Random(seed)
         self._per_second = order_rate / 60
         self._sku_codes = sorted(sku_codes)
 
     def next_gap(self) -> float:
-        """Seconds until the next order: random gaps that average order_rate per minute."""
         return self._rng.expovariate(self._per_second)
 
     def next_lines(self) -> list[OrderLineIn]:
@@ -58,12 +40,12 @@ class OrderStream:
 
 class Generator:
     def __init__(self) -> None:
-        self._lock = threading.Lock()  # counters are written from a worker thread, read by the API
+        self._lock = threading.Lock()
         self._task: asyncio.Task | None = None
         self._stop: asyncio.Event | None = None
         self._starting = False
         self._stream: OrderStream | None = None
-        self.run_id: int | None = None
+        self.run_id: str | None = None
         self.order_rate: float | None = None
         self.seed: int | None = None
         self.started_at: datetime | None = None
@@ -81,12 +63,11 @@ class Generator:
     def running(self) -> bool:
         return self._task is not None and not self._task.done()
 
-    # --- control (called from the API, on the event loop) ----------------------------------------
 
     async def start(self, order_rate: float, seed: int | None) -> None:
         if self.running or self._starting:
             raise ApiError(409, "generator_running", f"Generator already running (run {self.run_id}); stop it first")
-        self._starting = True  # blocks a second start while this one waits on the database
+        self._starting = True
         try:
             if seed is None:
                 seed = random.SystemRandom().randrange(2**31)
@@ -101,7 +82,6 @@ class Generator:
         logger.info("generator started: run %d, %s orders/min, seed %d", run_id, order_rate, seed)
 
     async def stop(self) -> None:
-        """Stop the current run and record its end. Does nothing if not running."""
         if self._task is None:
             return
         task, self._task = self._task, None
@@ -127,18 +107,16 @@ class Generator:
                 out_of_stock=out_of_stock,
             )
 
-    # --- the loop --------------------------------------------------------------------------------
 
     async def _run(self, stop: asyncio.Event) -> None:
         last_restock_check = monotonic()
         while True:
             try:
                 await asyncio.wait_for(stop.wait(), timeout=self._stream.next_gap())
-                return  # stop was requested during the wait
+                return
             except TimeoutError:
                 pass
             try:
-                # Database work is blocking; keep it off the event loop that serves requests.
                 await asyncio.to_thread(self.generate_one)
                 if monotonic() - last_restock_check >= RESTOCK_CHECK_SECONDS:
                     await asyncio.to_thread(self.refresh_out_of_stock)
@@ -163,14 +141,12 @@ class Generator:
         )
 
     def place_order(self, payload: OrderCreate) -> None:
-        """Send one order through intake and record the outcome."""
         with SessionLocal() as session:
             try:
                 orders_service.create_order(session, payload)
             except orders_service.InsufficientStock as rejection:
                 with self._lock:
                     self.rejected += 1
-                    # Only a shoe that is truly empty is "out"; one with a few pairs left still sells.
                     if rejection.available == 0 or rejection.sku_code in self.out_of_stock:
                         self.out_of_stock[rejection.sku_code] = self.out_of_stock.get(rejection.sku_code, 0) + 1
                 return
@@ -178,13 +154,12 @@ class Generator:
             self.created += 1
 
     def refresh_out_of_stock(self) -> None:
-        """Drop shoes from the out_of_stock list once they have unreserved stock again."""
         with self._lock:
             listed = list(self.out_of_stock)
         if not listed:
             return
-        # Signed arithmetic: qty columns are UNSIGNED, and on_hand can drop below reserved after a stockout.
-        unreserved = func.greatest(cast(Inventory.qty_on_hand, Integer) - cast(Inventory.qty_reserved, Integer), 0)
+        signed = cast(Inventory.qty_on_hand, Integer) - cast(Inventory.qty_reserved, Integer)
+        unreserved = case((signed > 0, signed), else_=0)
         with SessionLocal() as session:
             available = dict(
                 session.execute(
@@ -199,10 +174,9 @@ class Generator:
                 if available.get(code, 0) > 0:
                     self.out_of_stock.pop(code, None)
 
-    # --- database bookkeeping --------------------------------------------------------------------
 
     @staticmethod
-    def _create_run(order_rate: float, seed: int) -> tuple[int, datetime, list[str]]:
+    def _create_run(order_rate: float, seed: int) -> tuple[str, datetime, list[str]]:
         with SessionLocal() as session:
             sku_codes = list(session.scalars(select(Sku.code)))
             if not sku_codes:
@@ -213,7 +187,7 @@ class Generator:
             return run.id, run.started_at, sku_codes
 
     @staticmethod
-    def _end_run(run_id: int) -> None:
+    def _end_run(run_id: str) -> None:
         with SessionLocal() as session:
             run = session.get(SimRun, run_id)
             if run is not None and run.ended_at is None:
@@ -221,5 +195,4 @@ class Generator:
                 session.commit()
 
 
-# One generator per backend process.
 generator = Generator()

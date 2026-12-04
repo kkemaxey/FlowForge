@@ -6,7 +6,6 @@ from sqlalchemy import engine_from_config, pool
 from app.core.config import settings
 from app.core.database import Base
 
-# Import every module's models so autogenerate sees their tables.
 from app.modules.assignment import models as _assignment  # noqa: F401
 from app.modules.auth import models as _auth  # noqa: F401
 from app.modules.events import models as _events  # noqa: F401

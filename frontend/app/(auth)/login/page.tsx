@@ -10,7 +10,6 @@ import { TextField } from "@/components/ui/TextField";
 import { ApiRequestError } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth";
 
-/** Sign-in for supervisors and admins: Firebase email/password, then POST /auth/session. */
 export default function LoginPage() {
   const router = useRouter();
   const { login } = useAuth();
@@ -52,7 +51,6 @@ export default function LoginPage() {
       await login(email.trim(), password);
       router.push("/console");
     } catch (err) {
-      // 403 from /auth/session: valid Firebase account, but not allowed to use FlowForge.
       if (err instanceof ApiRequestError && err.status === 403) {
         setSubmitError("This account doesn't have access to FlowForge.");
       } else {

@@ -3,11 +3,8 @@ import type { Worker, WorkerKind } from "@/types";
 
 import type { CreateWorkerBody, WorkerChanges } from "./data";
 
-// The workforce page's rules as plain functions (no React), so they can be read and tested on their own.
-
 export type WorkerField = "name" | "kind" | "x" | "y" | "speed";
 
-// What the add/edit form holds. Numbers stay strings while the user is typing.
 export interface WorkerFormValues {
   name: string;
   kind: WorkerKind;
@@ -18,7 +15,6 @@ export interface WorkerFormValues {
 
 export type WorkerFormErrors = Partial<Record<WorkerField, string>>;
 
-// Mirrors the backend's field rules (backend/app/modules/workforce/schemas.py).
 export const NAME_MAX_LENGTH = 64;
 export const SPEED_MAX = 99.99;
 export const DEFAULT_SPEED = 1.0;
@@ -37,7 +33,6 @@ export function formFromWorker(worker: Worker): WorkerFormValues {
 
 const WHOLE_NUMBER = /^\d+$/;
 
-/** One message per invalid field; an empty object means the form can be sent. */
 export function validateWorkerForm(values: WorkerFormValues): WorkerFormErrors {
   const errors: WorkerFormErrors = {};
 
@@ -63,7 +58,6 @@ export function validateWorkerForm(values: WorkerFormValues): WorkerFormErrors {
   return errors;
 }
 
-/** The POST body for a validated form. */
 export function toCreateBody(values: WorkerFormValues): CreateWorkerBody {
   return {
     name: values.name.trim(),
@@ -74,7 +68,6 @@ export function toCreateBody(values: WorkerFormValues): CreateWorkerBody {
   };
 }
 
-/** The fields of a validated form that differ from the worker as loaded: exactly what PATCH sends. */
 export function changedFields(original: Worker, values: WorkerFormValues): WorkerChanges {
   const next = toCreateBody(values);
   const changes: WorkerChanges = {};
@@ -88,7 +81,6 @@ export function changedFields(original: Worker, values: WorkerFormValues): Worke
 
 const FIELDS: readonly string[] = ["name", "kind", "x", "y", "speed"];
 
-/** The form field a 422 points at (from errors[0].loc, e.g. ["body", "x"]), if it is one of ours. */
 export function fieldForError(err: unknown): WorkerField | undefined {
   if (!(err instanceof ApiRequestError) || err.code !== "validation_error") return undefined;
   const loc = err.errors?.[0]?.loc;
@@ -96,7 +88,6 @@ export function fieldForError(err: unknown): WorkerField | undefined {
   return typeof last === "string" && FIELDS.includes(last) ? (last as WorkerField) : undefined;
 }
 
-/** Error codes after which the list on screen is stale and should be reloaded. */
 export function shouldReload(err: unknown): boolean {
   return (
     err instanceof ApiRequestError &&
@@ -106,7 +97,6 @@ export function shouldReload(err: unknown): boolean {
 
 export const GENERIC_ERROR = "Something went wrong talking to the server. Please try again.";
 
-/** Friendly text for an error thrown by the data layer. */
 export function messageForError(err: unknown): string {
   if (!(err instanceof ApiRequestError)) return GENERIC_ERROR;
   switch (err.code) {

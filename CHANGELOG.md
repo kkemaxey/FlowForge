@@ -5,6 +5,91 @@ All notable changes to FlowForge are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.0] - 2026-12-02
+
+Instructor feedback fixes, by Kanayo: UUID ids, a login required for everything, tests
+on SQLite, and the frontend on live data.
+
+**Before you pull:** migration `0006` deletes all data, so run the seed again
+afterwards. `backend/.env` now needs `FIREBASE_PROJECT_ID`, `ADMIN_EMAILS` and the
+simulator's login (see `.env.example`). `frontend/.env.local` needs the
+`NEXT_PUBLIC_FIREBASE_*` values, or set `NEXT_PUBLIC_USE_MOCKS=true`.
+
+### Added
+
+- The simulator signs in to Firebase as its own allowlisted account
+  (`SIM_ADMIN_EMAIL`, `SIM_ADMIN_PASSWORD`, `FIREBASE_WEB_API_KEY`), provisions
+  itself with `POST /auth/session`, and refreshes its token before it expires.
+- Request and response examples in `/docs` for 15 models, checked by tests.
+- The Exceptions page, an open-exceptions feed on the console, live KPIs on the
+  Metrics page, and a working order detail page with Expedite.
+- A sign-in gate on every portal page, a Sign out button, and clear messages
+  for an expired sign-in (401) or lost access (403).
+- Vitest component tests (`npm test`), run in CI.
+- `GitVersion.yaml` and `scripts/check_versions.py`; CI fails if
+  `GitVersion.yaml`, `frontend/package.json` and this file disagree.
+- The design doc (`FlowForge_Design_Doc.pdf`), now v2.1: synced to the code, with
+  Appendix A for the assigner results.
+- Walking distance round the racks: the floor as a grid with storage bins
+  reachable only from their pick face, and an all-pairs BFS distance table
+  cached per layout (`warehouse/grid.py`). `WAREHOUSE_WIDTH` and
+  `WAREHOUSE_HEIGHT` set the floor size (default 10 x 10).
+- Three planners beside the `greedy_v1` baseline: `greedy_path`,
+  `hungarian_manhattan` and `hungarian_path` (Hungarian matching with
+  `scipy.optimize.linear_sum_assignment`). `ASSIGNER_ALGORITHM` picks the
+  background loop's planner.
+- `python -m app.modules.simulation.compare`: the design doc's 2 x 2 planner
+  comparison on the same floor and order stream, with no Docker needed. Results
+  for three seeds in `ASSIGNER.md`: walking-path planners finish orders about
+  25% faster (up to 33% under overload).
+
+### Changed
+
+- **Ids are UUIDs.** Every primary and foreign key is a time-ordered UUIDv7
+  stored as `CHAR(36)` (migration `0006`). A malformed id in a URL or body
+  is a 422.
+- **Every route except `/health` and `/auth` needs a signed-in, allowlisted
+  user**, reads included. All 12 write routes also need the supervisor role,
+  which admins have.
+- `PATCH /workers/{id}` is now `PUT /workers/{id}`.
+- Expediting a complete order returns 208 with the order unchanged (was 409).
+- An unknown SKU or run returns 404 (was 422), at order intake and on
+  `POST /assignments/run`.
+- Order intake returns just the order (201 created, 200 replay) and catches a
+  replay with the unique key instead of checking first. It reads inventory for
+  all of an order's SKUs in one locked query.
+- Order responses load with `selectinload`: 5 queries however many orders,
+  lines or tasks.
+- Migrations run when the backend container starts.
+- One fallback error handler instead of two.
+- Per-pass assigner and per-task simulator logs are debug level
+  (`SIM_LOG_LEVEL=DEBUG` shows the simulator's).
+- `DATABASE_URL` is required. SQLite's thread check is off only for the
+  in-memory test database.
+- Backend tests run on in-memory SQLite with plain `pytest` (CI also runs them
+  on MySQL), split into `tests/unit/` and `tests/integration/`, with new unit
+  tests for allocation, the greedy planner, simulator planning, rerouting, the
+  allowlist and ids.
+- The frontend uses the real backend by default. One shared poll every 5 s,
+  paused while the tab is hidden, replaces four separate pollers.
+- The console shows short ids (the last 6 characters).
+- The simulator times every walk by the real path round the racks (BFS), not
+  Manhattan distance, so it's the ground truth for comparing planners.
+- Comments and docstrings removed from the code, per instructor feedback.
+- README startup steps rewritten: Firebase values first, the one-time rebuild for
+  `scipy`, disk space for Docker, a troubleshooting table, and a no-Docker path.
+- The Setup pages and wireframe notes appear only on mock data.
+
+### Fixed
+
+- The backend could not verify any Firebase token without a service account:
+  `FIREBASE_PROJECT_ID` is now enough.
+
+### Removed
+
+- The "Wireframe" badge, the console's fake sim-clock label, and the Metrics
+  page's placeholder assigner-comparison table.
+
 ## [0.16.0] - 2026-12-01
 
 Real sign-in, from Aalan's login page (PR #13) and Brock's session call (PR #11).

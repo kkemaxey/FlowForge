@@ -1,9 +1,5 @@
 import type { CellType, Warehouse } from "@/types";
 
-// Draws any warehouse floor from { width, height, cells[] }, from 5 x 5 up to 60 x 40. Cells are square
-// and the grid scales to fit its container. Cell types differ in color AND shade/pattern (blocked cells are
-// hatched, stations are the darkest), with a legend that spells them out, so nothing relies on color alone.
-
 const CELL_STYLE: Record<CellType, string> = {
   storage: "bg-blue-300 dark:bg-blue-700",
   aisle: "bg-white dark:bg-zinc-950",
@@ -19,7 +15,6 @@ const LEGEND: { type: CellType; label: string }[] = [
   { type: "blocked", label: "Blocked" },
 ];
 
-// Small grids would be huge at full width, so cap each cell at about 2.5rem.
 const MAX_CELL_REM = 2.5;
 
 export function WarehouseGrid({ warehouse }: { warehouse: Pick<Warehouse, "width" | "height" | "cell_size_m" | "cells" | "locations"> }) {

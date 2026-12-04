@@ -1,9 +1,9 @@
-"""Request and response bodies for /api/v1/workers."""
 from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.core.schemas import UtcDatetime
+from app.core import examples as ex
+from app.core.schemas import Id, UtcDatetime
 from app.modules.workforce.models import Worker, WorkerKind, WorkerStatus
 
 Name = Annotated[str, Field(min_length=1, max_length=64)]
@@ -12,9 +12,10 @@ Speed = Annotated[float, Field(gt=0, le=99.99)]
 
 
 class WorkerCreate(BaseModel):
-    """status, is_active and version are server-owned: sending them is a 422."""
-
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(
+        extra="forbid", str_strip_whitespace=True,
+        json_schema_extra={"examples": [{"name": "Robo-6", "kind": "robot", "x": 9, "y": 5, "speed": 1.5}]},
+    )
 
     name: Name
     kind: WorkerKind
@@ -24,9 +25,10 @@ class WorkerCreate(BaseModel):
 
 
 class WorkerUpdate(BaseModel):
-    """Partial edit guarded by expected_version. status belongs to the assigner and simulator."""
-
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(
+        extra="forbid", str_strip_whitespace=True,
+        json_schema_extra={"examples": [{"expected_version": 3, "name": "Robo-2", "x": 6, "y": 9, "speed": 1.5}]},
+    )
 
     expected_version: Annotated[int, Field(ge=0)]
     name: Name | None = None
@@ -37,7 +39,6 @@ class WorkerUpdate(BaseModel):
 
     @model_validator(mode="after")
     def no_explicit_nulls(self) -> Self:
-        # Omit a field to leave it alone; null would mean "clear it", and none of these can be empty.
         for field in self.model_fields_set:
             if getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null")
@@ -45,7 +46,27 @@ class WorkerUpdate(BaseModel):
 
 
 class WorkerOut(BaseModel):
-    worker_id: int
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "worker_id": ex.WORKER_ID,
+                    "name": "Robo-2",
+                    "kind": "robot",
+                    "status": "idle",
+                    "x": 6,
+                    "y": 9,
+                    "speed": 1.5,
+                    "is_active": True,
+                    "version": 4,
+                    "created_at": "2026-11-03T15:00:00.000Z",
+                    "updated_at": "2026-12-01T19:05:40.000Z",
+                }
+            ]
+        }
+    )
+
+    worker_id: Id
     name: str
     kind: WorkerKind
     status: WorkerStatus
@@ -76,4 +97,4 @@ class WorkerOut(BaseModel):
 
 class WorkerListOut(BaseModel):
     items: list[WorkerOut]
-    count: int  # number of items in this response
+    count: int

@@ -8,7 +8,8 @@ How the code is organized and how the parts connect. To run it, see the
 ```
 ┌────────────────────── FRONTEND (Next.js, browser) ──────────────────────┐
 │  app/(portal)/console  ── grid map, controls, live board, workforce      │
-│       │ poll every 2 s, or mock data if NEXT_PUBLIC_USE_MOCKS=true       │
+│       │ one shared poll every 5 s (ConsoleData), or mock data if         │
+│       │ NEXT_PUBLIC_USE_MOCKS=true; pages need a signed-in user          │
 │       └── lib/api-client.ts                                              │
 └───────┬──────────────────────────────────────────────────────────────────┘
         │ HTTP, port 8080                 ┌───── SIMULATOR (separate process) ┐
@@ -30,8 +31,11 @@ How the code is organized and how the parts connect. To run it, see the
 The simulator only uses the HTTP API and has no database access, so it goes through the
 same checks as any other client.
 
-Auth is off for the MVP. `core/security.py` and `modules/auth/` exist, but no route
-requires a login. There is one warehouse, so there is no `warehouses` table or
+Every route except `/health` and `/auth` requires a signed-in, allowlisted user
+(`current_app_user`, applied to each module router in `main.py`); write routes also
+require the supervisor role (`require_supervisor`), which admins have. Sign-in is Firebase; `POST /auth/session` admits only emails in `ADMIN_EMAILS`,
+which is re-checked on every request. The simulator signs in as its own allowlisted
+account. There is one warehouse, so there is no `warehouses` table or
 `warehouse_id`.
 
 ## Backend modules
@@ -40,11 +44,11 @@ requires a login. There is one warehouse, so there is no `warehouses` table or
 |---|---|---|
 | `orders` | Intake, stock allocation, order list, expedite | `orders`, `order_lines` |
 | `tasks` | Task list and `transition()`, the task state machine | `tasks` |
-| `assignment` | Greedy assigner, its 2-second loop, supervisor reassign | `assignments` |
+| `assignment` | The four planners (greedy or Hungarian, Manhattan or walking path), the 2-second loop, supervisor reassign | `assignments` |
 | `simulation` | Picks, exceptions, rerouting, worker recovery, the simulator | `exceptions`, `sim_runs` |
 | `events` | Metrics worked out from the event log | `events` |
 | `workforce` | Worker create, edit and deactivate | `workers` |
-| `warehouse` | Location list | `locations`, `skus`, `inventory` |
+| `warehouse` | Location list; the floor grid and BFS walking distances (`grid.py`) | `locations`, `skus`, `inventory` |
 | `generator` | Streams random orders into intake, as a background task | none |
 | `auth` | `POST /auth/session`, `GET /auth/me` (not yet applied to routes) | `users` |
 
@@ -62,7 +66,7 @@ to, because one action often spans several tables in one transaction.
 POST /orders ─► orders.service   writes the order and lines, picks bins, reserves stock,
                                  creates tasks (open), all in one transaction
                     │
-assigner loop ─► assignment      pairs idle workers with open tasks by Manhattan distance
+assigner loop ─► assignment      pairs idle workers with open tasks (ASSIGNER_ALGORITHM)
                     │            task: open → assigned; worker: idle → busy
                     ▼
 simulator ──polls── GET /simulation/assignments/active
@@ -135,5 +139,7 @@ The Exceptions page, the console's exception feed and the admin pages are still 
 - **New routes go under `/api/v1`.** `/auth` is the current exception.
 - **Keep types in sync** with the frontend when a `schemas.py` changes.
 - **New modules:** add the router to `ROUTERS` in `main.py`.
-- **Tests run on MySQL** with `docker compose exec backend pytest`, using the `floor`
-  fixture in `tests/conftest.py`.
+- **Tests run on in-memory SQLite** with plain `pytest` (or on MySQL with
+  `docker compose exec backend pytest`), using the `floor` fixture in `tests/conftest.py`.
+  Mark tests that need MySQL row locking with `@mysql_only`. Tests that call service
+  functions go in `tests/unit/`; tests that use the HTTP `client` go in `tests/integration/`.
